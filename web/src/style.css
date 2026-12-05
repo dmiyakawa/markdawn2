@@ -1,18 +1,75 @@
 :root {
   --sidebar-width: 260px;
+  /* 色。ダークモードは下の prefers-color-scheme で差し替える */
+  --bg: #ffffff;
+  --text: #1f1f1d;
+  --sidebar-bg: #f7f7f5;
+  --control-bg: #ffffff;
+  --control-hover: #e0e0dd;
   --border: #e3e3e0;
   --muted: #6b6b68;
   --hover: #efefed;
   --current: #e4e9f5;
   --accent: #3559b7;
+  --primary-bg: #3559b7;
   --danger: #b3261e;
+  --danger-bg: #fdf1f0;
+  --mark: #fbe9a6;
+  --shadow: rgb(0 0 0 / 0.2);
+  --backdrop: rgb(0 0 0 / 0.3);
+  color-scheme: light dark;
   font-family: system-ui, -apple-system, 'Segoe UI', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
-  color: #1f1f1d;
+  color: var(--text);
+  background: var(--bg);
+}
+
+/* OS(ブラウザ)の設定がダークなら、暗い色にする。設定を変えればその場で切り替わる */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #191919;
+    --text: #e3e3e0;
+    --sidebar-bg: #202020;
+    --control-bg: #262626;
+    --control-hover: #3a3a3a;
+    --border: #383836;
+    --muted: #9d9d99;
+    --hover: #2c2c2b;
+    --current: #26324d;
+    --accent: #7b9bec;
+    --primary-bg: #3559b7;
+    --danger: #f08a82;
+    --danger-bg: #3a1f1d;
+    --mark: #6a5a17;
+    --shadow: rgb(0 0 0 / 0.6);
+    --backdrop: rgb(0 0 0 / 0.55);
+  }
+  /* Crepe の色(frame-dark.css と同じ配色)。frame.css より強く効かせるため .crepe-root を付ける */
+  .crepe-root .milkdown {
+    --crepe-color-background: var(--bg);
+    --crepe-color-on-background: #e6e6e6;
+    --crepe-color-surface: #121212;
+    --crepe-color-surface-low: #1c1c1c;
+    --crepe-color-on-surface: #d1d1d1;
+    --crepe-color-on-surface-variant: #a9a9a9;
+    --crepe-color-outline: #757575;
+    --crepe-color-primary: #b5b5b5;
+    --crepe-color-secondary: #4d4d4d;
+    --crepe-color-on-secondary: #d6d6d6;
+    --crepe-color-inverse: #e5e5e5;
+    --crepe-color-on-inverse: #2a2a2a;
+    --crepe-color-inline-code: #ff6666;
+    --crepe-color-error: #ff6666;
+    --crepe-color-hover: #232323;
+    --crepe-color-selected: #2f2f2f;
+    --crepe-color-inline-area: #2b2b2b;
+    --crepe-shadow-1: 0px 1px 2px 0px rgba(255, 255, 255, 0.3), 0px 1px 3px 1px rgba(255, 255, 255, 0.15);
+    --crepe-shadow-2: 0px 1px 2px 0px rgba(255, 255, 255, 0.3), 0px 2px 6px 2px rgba(255, 255, 255, 0.15);
+  }
 }
 
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
-button { font: inherit; cursor: pointer; }
+button { font: inherit; color: inherit; cursor: pointer; }
 
 .layout {
   display: grid;
@@ -23,7 +80,7 @@ button { font: inherit; cursor: pointer; }
 /* サイドバー */
 .sidebar {
   border-right: 1px solid var(--border);
-  background: #f7f7f5;
+  background: var(--sidebar-bg);
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -38,7 +95,7 @@ button { font: inherit; cursor: pointer; }
 .app-name { font-weight: 600; color: inherit; text-decoration: none; }
 .new-page {
   border: 1px solid var(--border);
-  background: #fff;
+  background: var(--control-bg);
   border-radius: 6px;
   padding: 3px 8px;
   font-size: 13px;
@@ -73,7 +130,7 @@ button { font: inherit; cursor: pointer; }
   border-radius: 4px;
   flex: none;
 }
-.tree-toggle:hover, .tree-add:hover { background: #e0e0dd; }
+.tree-toggle:hover, .tree-add:hover { background: var(--control-hover); }
 .tree-toggle.invisible { visibility: hidden; }
 .tree-add { visibility: hidden; font-size: 16px; }
 .tree-row:hover .tree-add, .tree-add:focus-visible { visibility: visible; }
@@ -97,7 +154,7 @@ button { font: inherit; cursor: pointer; }
   left: 8px;
   z-index: 20;
   border: 1px solid var(--border);
-  background: #fff;
+  background: var(--control-bg);
   border-radius: 6px;
   width: 36px;
   height: 36px;
@@ -117,6 +174,7 @@ button { font: inherit; cursor: pointer; }
   padding-left: 0;
   margin-left: 0;
   background: transparent;
+  color: inherit;
 }
 .page-message { padding: 48px 24px; color: var(--muted); text-align: center; }
 
@@ -133,14 +191,14 @@ button { font: inherit; cursor: pointer; }
   padding: 10px 14px;
   border: 1px solid var(--danger);
   border-radius: 8px;
-  background: #fdf1f0;
+  background: var(--danger-bg);
   font-size: 14px;
 }
 .auth-lost p { margin: 0; flex: 1 1 20em; }
 
 .conflict {
   border: 1px solid var(--danger);
-  background: #fdf1f0;
+  background: var(--danger-bg);
   border-radius: 8px;
   padding: 12px 16px;
   margin: 8px 0;
@@ -150,7 +208,7 @@ button { font: inherit; cursor: pointer; }
 .conflict-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .conflict-actions button {
   border: 1px solid var(--border);
-  background: #fff;
+  background: var(--control-bg);
   border-radius: 6px;
   padding: 4px 10px;
 }
@@ -177,7 +235,7 @@ button { font: inherit; cursor: pointer; }
     position: fixed;
     inset: 0;
     z-index: 25;
-    background: rgb(0 0 0 / 0.3);
+    background: var(--backdrop);
   }
   .sidebar-close {
     display: block;
@@ -208,7 +266,8 @@ button { font: inherit; cursor: pointer; }
   padding: 5px 8px;
   font: inherit;
   font-size: 13px;
-  background: #fff;
+  background: var(--control-bg);
+  color: inherit;
 }
 .search-results { flex: 1; }
 .search-results ul { list-style: none; margin: 0; padding: 0 4px; }
@@ -232,7 +291,7 @@ button { font: inherit; cursor: pointer; }
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-mark { background: #fbe9a6; color: inherit; border-radius: 2px; }
+mark { background: var(--mark); color: inherit; border-radius: 2px; }
 
 .trash-link {
   display: block;
@@ -251,7 +310,7 @@ mark { background: #fbe9a6; color: inherit; border-radius: 2px; }
 .page-actions { display: flex; gap: 4px; flex-wrap: wrap; }
 .page-actions button, .trash-list button, .revision-actions button {
   border: 1px solid var(--border);
-  background: #fff;
+  background: var(--control-bg);
   border-radius: 6px;
   padding: 2px 8px;
   font-size: 12px;
@@ -260,7 +319,7 @@ mark { background: #fbe9a6; color: inherit; border-radius: 2px; }
 .page-actions button:hover, .trash-list button:hover { background: var(--hover); }
 .page-actions button[aria-pressed='true'] { background: var(--current); }
 button.danger { color: var(--danger); }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary { background: var(--primary-bg); border-color: var(--primary-bg); color: #fff; }
 button:disabled { opacity: 0.5; cursor: default; }
 
 .source-editor {
@@ -272,13 +331,15 @@ button:disabled { opacity: 0.5; cursor: default; }
   font: 14px/1.6 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
   resize: vertical;
   margin-top: 8px;
+  background: var(--control-bg);
+  color: inherit;
 }
 
 /* ダイアログ(履歴) */
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgb(0 0 0 / 0.3);
+  background: var(--backdrop);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -286,13 +347,13 @@ button:disabled { opacity: 0.5; cursor: default; }
   padding: 16px;
 }
 .dialog {
-  background: #fff;
+  background: var(--bg);
   border-radius: 10px;
   width: min(1100px, 100%);
   height: min(800px, 100%);
   display: flex;
   flex-direction: column;
-  box-shadow: 0 10px 40px rgb(0 0 0 / 0.2);
+  box-shadow: 0 10px 40px var(--shadow);
 }
 .dialog-header {
   display: flex;

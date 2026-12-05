@@ -23,7 +23,9 @@ let destroyed = false
 
 async function renderMermaid(content: string): Promise<HTMLElement> {
   const { default: mermaid } = await import('mermaid')
-  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' })
+  // 描いた時点の明暗に合わせる。描いた後に OS の設定を変えた図は、次に描き直すまで元の色のまま
+  const dark = window.matchMedia('(prefers-color-scheme: dark)').matches
+  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'default' })
   const { svg } = await mermaid.render(`mermaid-${crypto.randomUUID()}`, content)
   const div = document.createElement('div')
   div.className = 'mermaid-preview'
