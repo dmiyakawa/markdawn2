@@ -6,6 +6,7 @@ import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/frame.css'
 import { upload, uploadConfig, type Uploader } from '@milkdown/kit/plugin/upload'
 import { editorViewCtx } from '@milkdown/kit/core'
+import { emptyParagraphAt, replaceEmptyParagraph } from '../imagePaste'
 
 const props = defineProps<{
   initial: string
@@ -46,8 +47,22 @@ onMounted(async () => {
       throw e
     }
   }
-  // 貼り付けとドロップされたファイル。画像ブロックにしてカーソル位置に入れる
-  const uploader: Uploader = async (files, schema) => {
+  // 貼り付けとドロップされたファイル。画像ブロックにしてカーソル位置に入れる。
+  // 空の段落で貼ったときは、その段落と入れ替える(imagePaste.ts)
+  const uploader: Uploader = async (files, schema, ctx, insertPos) => {
+    const emptyParagraph = emptyParagraphAt(ctx.get(editorViewCtx).state.doc, insertPos)
+    const nodes = await uploadAll(files, schema)
+    if (nodes.length > 0 && emptyParagraph) {
+      const view = ctx.get(editorViewCtx)
+      const tr = replaceEmptyParagraph(view.state, emptyParagraph, nodes)
+      if (tr) {
+        view.dispatch(tr)
+        return [] // 入れ終わったので、プラグインには何も入れさせない
+      }
+    }
+    return nodes
+  }
+  const uploadAll = async (files: FileList, schema: Parameters<Uploader>[1]) => {
     const nodes = []
     for (const file of Array.from(files)) {
       if (!file.type.startsWith('image/')) continue

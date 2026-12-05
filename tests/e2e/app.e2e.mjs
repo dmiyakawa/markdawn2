@@ -240,6 +240,33 @@ try {
     await page.screenshot({ path: join(shotDir, 'images.png') })
   })
 
+  await step('空の段落で画像を貼ると、その段落と入れ替わり、カーソルは次の段落に移る', async () => {
+    await page.locator('.ProseMirror').click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('空段落の前')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('空段落の後')
+    await page.keyboard.press('ArrowUp') // 空の段落へ
+    const before = (await apiGet(`pages/${parentId}`)).body
+    await page.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+      const dt = new DataTransfer()
+      dt.items.add(new File([bytes], 'empty.png', { type: 'image/png' }))
+      document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }, PNG_B64)
+    await page.waitForFunction(() => {
+      const ps = [...document.querySelectorAll('.ProseMirror > *')]
+      const i = ps.findIndex((el) => el.textContent === '空段落の前')
+      return i >= 0 && ps[i + 1]?.querySelector('img[src^="files/"]')
+    })
+    await page.keyboard.type('続き:')
+    const body = await waitForSavedBody(parentId, /続き:空段落の後/)
+    assert.notEqual(body, before)
+    assert.match(body, /空段落の前\n\n!\[[^\]]*\]\(files\/[0-9a-f]{64}\.png\)\n\n続き:空段落の後/)
+  })
+
   await step('ドラッグで子ページを一番上の階層の、親の前へ動かせる', async () => {
     await page.locator('.tree-link', { hasText: '子ページ' }).waitFor()
     const src = page.locator('.tree-row', { hasText: '子ページ' })
