@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { api, onAuthChange, type PageSummary, type SearchHit } from './api'
 import { ancestorIds, buildTree, dropDestination, type DropPlace } from './tree'
+import { installDragAutoScroll } from './dragAutoScroll'
 import PageEditor from './components/PageEditor.vue'
 import TreeItem from './components/TreeItem.vue'
 import TrashView from './components/TrashView.vue'
@@ -19,6 +20,7 @@ const draggingId = ref<number | null>(null)
 const authLost = ref(false)
 let authChannel: BroadcastChannel | null = null
 let offAuthChange: (() => void) | null = null
+let uninstallDragAutoScroll: (() => void) | null = null
 
 /** 別のタブでログインし直す。このタブは読み直さないので、保存されていない変更は残る */
 function relogin() {
@@ -242,6 +244,7 @@ onMounted(async () => {
   window.addEventListener('focus', retryAfterRelogin)
   document.addEventListener('visibilitychange', onVisibilityChange)
   offAuthChange = onAuthChange((lost) => (authLost.value = lost))
+  uninstallDragAutoScroll = installDragAutoScroll()
   if ('BroadcastChannel' in window) {
     authChannel = new BroadcastChannel('markdawn2-auth')
     authChannel.onmessage = () => void retryAfterRelogin()
@@ -257,6 +260,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('focus', retryAfterRelogin)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   offAuthChange?.()
+  uninstallDragAutoScroll?.()
   authChannel?.close()
 })
 </script>

@@ -126,7 +126,8 @@ try {
     await page.locator('.tree-link', { hasText: '最初のページ' }).click()
     await page.waitForURL(new RegExp(`/p/${parentId}$`))
     await page.getByLabel('タイトル').waitFor()
-    assert.match((await apiGet(`pages/${childId}`)).body, /切り替え直前の入力/)
+    const child = await apiGet(`pages/${childId}`)
+    assert.match(child.body, /切り替え直前の入力/, `子ページ: ${JSON.stringify({ title: child.title, body: child.body, version: child.version })}`)
   })
 
   await step('再読み込みしても木と本文が残る', async () => {
@@ -248,7 +249,14 @@ try {
     await page.keyboard.press('Enter')
     await page.keyboard.press('Enter')
     await page.keyboard.type('空段落の後')
-    await page.keyboard.press('ArrowUp') // 空の段落へ
+    // 空の段落へ。矢印キーは描画の具合で効かないことがあるので、段落を直接押し、カーソルが入ったのを確かめる
+    await page.locator('.ProseMirror p', { hasText: '空段落の前' }).locator('xpath=following-sibling::*[1]').click()
+    await page.waitForFunction(() => {
+      const p = window.getSelection()?.anchorNode
+      const el = p instanceof Element ? p : p?.parentElement
+      const block = el?.closest('.ProseMirror > *')
+      return block?.tagName === 'P' && block.textContent === '' && block.previousElementSibling?.textContent === '空段落の前'
+    }, null, { timeout: 5000 })
     const before = (await apiGet(`pages/${parentId}`)).body
     await page.evaluate(async (b64) => {
       const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
@@ -434,6 +442,63 @@ try {
     await banner.waitFor({ state: 'detached' })
     await popup.waitForEvent('close', { timeout: 5000 })
     assert.equal(await page.locator('.save-status').textContent(), '保存済み')
+  })
+
+  await step('段落をドラッグ中に下端へ寄せると本文がスクロールし、画面外の位置へ移せる', async () => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const headers = { 'X-Requested-With': 'markdawn2', 'Content-Type': 'application/json' }
+    const created = await (await fetch(`${base}api.php/pages`, { method: 'POST', headers, body: JSON.stringify({ parent_id: null, title: '長いページ' }) })).json()
+    const lines = Array.from({ length: 80 }, (_, i) => `段落${String(i + 1).padStart(2, '0')}`)
+    await fetch(`${base}api.php/pages/${created.id}`, { method: 'PUT', headers, body: JSON.stringify({ title: '長いページ', body: lines.join('\n\n'), base_version: created.version }) })
+    await page.goto(`${base}#/p/${created.id}`)
+    const first = page.locator('.ProseMirror p', { hasText: '段落01' })
+    await first.waitFor()
+
+    // つまみを出して掴む
+    await first.hover()
+    const handle = page.locator('.milkdown-block-handle .operation-item').last()
+    await handle.waitFor({ state: 'visible' })
+    const hb = await handle.boundingBox()
+    await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2)
+    await page.mouse.down()
+    // 下端から 50px のところで少しずつ動かしながら待つ。ブラウザ自身のスクロールは端のごく近く
+    // (10px ほど)でしか効かないので、この位置で動くのはアプリのスクロールによるもの
+    const main = page.locator('.main')
+    const before = await main.evaluate((el) => el.scrollTop)
+    for (let i = 0; i < 30; i++) {
+      await page.mouse.move(640 + (i % 2), 750, { steps: 1 })
+      await page.waitForTimeout(50)
+    }
+    const after = await main.evaluate((el) => el.scrollTop)
+    assert.ok(after > before + 300, `スクロールした (${before} → ${after})`)
+
+    // 中ほどに戻ると止まる
+    // Playwright のドラッグは、カーソルを動かしたときにしか dragover を送らない(実際のブラウザは止まっていても送る)。
+    // そこで中ほどで小さく動かし続ける
+    const jiggle = async (ms) => {
+      for (let t = 0; t < ms; t += 50) {
+        await page.mouse.move(640 + ((t / 50) % 2), 400)
+        await page.waitForTimeout(50)
+      }
+    }
+    await page.mouse.move(640, 400, { steps: 3 })
+    await jiggle(300)
+    const stopped = await main.evaluate((el) => el.scrollTop)
+    await jiggle(300)
+    assert.ok(Math.abs((await main.evaluate((el) => el.scrollTop)) - stopped) < 5, '中ほどでは止まる')
+    const dropBefore = await page.evaluate(() => {
+      const y = 400
+      return [...document.querySelectorAll('.ProseMirror p')].find((p) => {
+        const r = p.getBoundingClientRect()
+        return r.top <= y && r.bottom >= y
+      })?.textContent
+    })
+    await page.mouse.up()
+    const body = await waitForSavedBody(created.id, /^段落02/)
+    const order = body.split(/\n+/).filter((l) => l !== '')
+    const moved = order.indexOf('段落01')
+    assert.ok(moved > 20, `段落01 が画面外だった位置へ移った (${moved} 番目、落とした先の近く: ${dropBefore})`)
+    assert.equal(order.length, 80)
   })
 
   await step('ブラウザのエラーが出ていない', async () => {
