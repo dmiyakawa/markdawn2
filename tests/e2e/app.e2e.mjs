@@ -352,14 +352,40 @@ try {
     assert.equal((await fetch(`${base}api.php/pages/${childId}`)).status, 404)
   })
 
-  await step('狭い画面では一覧を開閉できる', async () => {
-    await page.setViewportSize({ width: 400, height: 800 })
-    await page.getByRole('button', { name: 'ページ一覧' }).click()
+  await step('狭い画面では一覧を開閉できる(外側・×・リンクのどれでも閉じる)', async () => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const sidebar = page.locator('.sidebar')
+    const open = async () => {
+      await page.getByRole('button', { name: 'ページ一覧を開く' }).click()
+      await page.waitForTimeout(300) // 開くアニメーションを待つ
+      const left = await sidebar.evaluate((el) => el.getBoundingClientRect().left)
+      assert.ok(left >= 0, `一覧が開く (left=${left})`)
+    }
+    const assertClosed = async (how) => {
+      await page.waitForTimeout(300) // 閉じるアニメーションを待つ
+      const right = await sidebar.evaluate((el) => el.getBoundingClientRect().right)
+      assert.ok(right <= 0, `${how}で一覧が閉じる (right=${right})`)
+      // 本文側が操作できる(☰ が押せる)
+      await page.getByRole('button', { name: 'ページ一覧を開く' }).click({ trial: true })
+    }
+
+    await open()
+    await page.screenshot({ path: join(shotDir, 'narrow-open.png') })
+    await page.mouse.click(370, 400) // 一覧の外側(暗くした部分)
+    await assertClosed('外側を押すこと')
+
+    await open()
+    await page.getByRole('button', { name: 'ページ一覧を閉じる' }).click()
+    await assertClosed('×')
+
+    await open()
     await page.locator('.tree-link', { hasText: '最初のページ' }).click()
     await page.waitForURL(new RegExp(`/p/${parentId}$`))
-    await page.waitForTimeout(400) // 一覧が閉じるアニメーションを待つ
-    const sidebarRight = await page.locator('.sidebar').evaluate((el) => el.getBoundingClientRect().right)
-    assert.ok(sidebarRight <= 0, `ページを選ぶと一覧が閉じる (right=${sidebarRight})`)
+    await assertClosed('別の画面へのリンク')
+
+    await open()
+    await page.locator('.tree-link', { hasText: '最初のページ' }).click() // 今のページ(URL は変わらない)
+    await assertClosed('今のページのリンク')
     await page.screenshot({ path: join(shotDir, 'narrow.png') })
   })
 

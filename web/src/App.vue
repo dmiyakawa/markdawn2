@@ -15,7 +15,13 @@ const listError = ref<string | null>(null)
 const tree = computed(() => buildTree(pages.value))
 const expanded = ref(new Set<number>(loadExpanded()))
 const draggingId = ref<number | null>(null)
+/** 狭い画面でサイドバーを開いているか(広い画面では常に表示) */
 const sidebarOpen = ref(false)
+
+/** サイドバーの中のリンクを押したら閉じる。今のページのリンクでは URL が変わらず hashchange が来ないので、ここで閉じる */
+function onSidebarClick(e: MouseEvent) {
+  if ((e.target as HTMLElement).closest('a')) sidebarOpen.value = false
+}
 
 /** 表示中の画面。URL が変わっても、編集中のページの保存が終わるまでは切り替えない */
 const route = ref<Route>({ kind: 'home' })
@@ -225,10 +231,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="layout" :class="{ 'sidebar-open': sidebarOpen }">
-    <nav class="sidebar" aria-label="ページ一覧">
+    <nav class="sidebar" aria-label="ページ一覧" @click="onSidebarClick" @keydown.esc="sidebarOpen = false">
       <div class="sidebar-header">
         <a class="app-name" href="#/">markdawn2</a>
         <button type="button" class="new-page" @click="createPage(null)">+ 新しいページ</button>
+        <button type="button" class="sidebar-close" aria-label="ページ一覧を閉じる" @click="sidebarOpen = false">×</button>
       </div>
       <div class="search">
         <input
@@ -286,8 +293,10 @@ onBeforeUnmount(() => {
       </ul>
       <a class="trash-link" href="#/trash" :class="{ current: route.kind === 'trash' }">ゴミ箱</a>
     </nav>
+    <!-- 狭い画面でサイドバーを開いているとき、外側を押したら閉じる -->
+    <div v-if="sidebarOpen" class="sidebar-backdrop" @click="sidebarOpen = false"></div>
     <main class="main">
-      <button type="button" class="sidebar-toggle" aria-label="ページ一覧" @click="sidebarOpen = !sidebarOpen">☰</button>
+      <button type="button" class="sidebar-toggle" aria-label="ページ一覧を開く" @click="sidebarOpen = true">☰</button>
       <PageEditor
         v-if="currentId !== null"
         :key="`${currentId}:${editorGeneration}`"

@@ -89,6 +89,7 @@ button { font: inherit; cursor: pointer; }
 
 /* 本文側 */
 .main { overflow-y: auto; position: relative; }
+.sidebar-close, .sidebar-backdrop { display: none; }
 .sidebar-toggle {
   display: none;
   position: fixed;
@@ -153,6 +154,26 @@ button { font: inherit; cursor: pointer; }
   }
   .sidebar-open .sidebar { transform: none; box-shadow: 0 0 24px rgb(0 0 0 / 0.15); }
   .sidebar-toggle { display: block; }
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 25;
+    background: rgb(0 0 0 / 0.3);
+  }
+  .sidebar-close {
+    display: block;
+    border: none;
+    background: none;
+    font-size: 22px;
+    line-height: 1;
+    color: var(--muted);
+    width: 36px;
+    height: 36px;
+    margin: -6px -6px -6px 0;
+    flex: none;
+  }
+  .sidebar-header .new-page { margin-left: auto; }
   .page { padding: 52px 16px 120px; }
 }
 
@@ -301,4 +322,9 @@ button:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 720px) {
   .revisions-body { grid-template-columns: 1fr; grid-template-rows: 30% 1fr; }
   .revision-list { border-right: none; border-bottom: 1px solid var(--border); }
+}
+
+/* マウスを重ねられない端末(スマホなど)では、行の「+」を常に出す */
+@media (hover: none) {
+  .tree-add { visibility: visible; }
 }
