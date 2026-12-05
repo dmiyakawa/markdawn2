@@ -134,11 +134,12 @@ CREATE VIRTUAL TABLE pages_fts USING fts5(
 
 - `files/` は Alias で `/var/lib/markdawn2/files/` を指す。そのディレクトリでは PHP を実行させず、`nosniff` と `default-src 'none'` の CSP を付ける
 - PHP の `upload_max_filesize` は既定で 2MB と小さいので、アプリのディレクトリだけ 21MB に上げる(画像の上限は 20MB)
-- `lib/` は Web から読めないようにする
+- `lib/` は Web から読めないようにする。`<Directory>` の `Require all denied` では効かない。後から適用される `<Location /restricted/>` の `Require` に上書きされるためで、手元で動かした Apache で、ログインすれば見えてしまうことを確かめた。そこで、認可より前に効く `RedirectMatch 404` を使う
+- `files/` にも `<Location /restricted/>` の認証がかかる(同じく手元の Apache で確認)
 
 開発とテストでは、Apache の Alias の代わりに `scripts/dev-router.php` を PHP の組み込みサーバのルーターとして使う。このルーターは `files/<sha256>.<ext>` をデータディレクトリから返す。
 
-アプリ本体(`index.html`, `assets/`, `api.php`, `lib/`)は `/var/www/html/restricted/markdawn2/` に置く。`lib/` は `Require all denied` にする。
+アプリ本体(`index.html`, `assets/`, `api.php`, `lib/`)は `/var/www/html/restricted/markdawn2/` に置く。手順は `deploy/README.md`。
 
 ## ディレクトリ構成
 
