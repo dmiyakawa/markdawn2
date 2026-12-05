@@ -16,6 +16,34 @@ export interface Page extends PageSummary {
   updated_by: string
 }
 
+export interface TrashItem {
+  id: number
+  parent_id: number | null
+  title: string
+  deleted_at: string
+}
+
+export interface RevisionSummary {
+  id: number
+  page_id: number
+  version: number
+  title: string
+  created_at: string
+  created_by: string
+}
+
+export interface Revision extends RevisionSummary {
+  body: string
+}
+
+export interface SearchHit {
+  id: number
+  parent_id: number | null
+  title: string
+  snippet: string
+  updated_at: string
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -79,6 +107,15 @@ export const api = {
     request<Page>('PUT', `pages/${id}`, data),
   movePage: (id: number, parent_id: number | null, index: number) =>
     request<Page>('POST', `pages/${id}/move`, { parent_id, index }),
+  trashPage: (id: number) => request<void>('DELETE', `pages/${id}`),
+  listTrash: () => request<TrashItem[]>('GET', 'trash'),
+  restorePage: (id: number) => request<Page>('POST', `pages/${id}/restore`),
+  purgePage: (id: number) => request<void>('DELETE', `trash/${id}`),
+  listRevisions: (pageId: number) => request<RevisionSummary[]>('GET', `pages/${pageId}/revisions`),
+  getRevision: (id: number) => request<Revision>('GET', `revisions/${id}`),
+  restoreRevision: (id: number, base_version: number) =>
+    request<Page>('POST', `revisions/${id}/restore`, { base_version }),
+  search: (q: string) => request<SearchHit[]>('GET', `search?q=${encodeURIComponent(q)}`),
   uploadImage: (file: File) => {
     const form = new FormData()
     form.append('file', file, file.name || 'image')

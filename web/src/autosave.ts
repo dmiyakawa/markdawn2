@@ -72,6 +72,11 @@ export class PageSession {
     return () => this.listeners.delete(fn)
   }
 
+  /** サーバで確認済みの版。履歴の版に戻すときの base_version に使う */
+  get baseVersion(): number {
+    return this.version
+  }
+
   /** 保存されていない変更があるか(画面を離れるときの警告に使う) */
   get hasUnsaved(): boolean {
     return this.title !== this.savedTitle || this.body !== this.savedBody

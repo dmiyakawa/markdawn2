@@ -133,6 +133,27 @@ describe('履歴', () => {
   })
 })
 
+describe('履歴の版に戻す', () => {
+  it('戻すと版が上がり、戻す前の内容も履歴に残る', async () => {
+    const id = (await api.call('POST', 'pages', { title: 'a', body: '初版' })).json.id
+    await api.call('PUT', `pages/${id}`, { title: 'a2', body: '二版', base_version: 1 })
+    const [rev] = (await api.call('GET', `pages/${id}/revisions`)).json
+    const r = await api.call('POST', `revisions/${rev.id}/restore`, { base_version: 2 })
+    expect(r.status).toBe(200)
+    expect(r.json).toMatchObject({ title: 'a', body: '初版', version: 3 })
+    const revs = (await api.call('GET', `pages/${id}/revisions`)).json
+    const bodies = await Promise.all(revs.map(async (x: { id: number }) => (await api.call('GET', `revisions/${x.id}`)).json.body))
+    expect(bodies).toEqual(['二版', '初版'])
+  })
+
+  it('画面が古い版を見ていたら 409', async () => {
+    const id = (await api.call('POST', 'pages', { title: 'a', body: '初版' })).json.id
+    await api.call('PUT', `pages/${id}`, { title: 'a', body: '二版', base_version: 1 })
+    const [rev] = (await api.call('GET', `pages/${id}/revisions`)).json
+    expect((await api.call('POST', `revisions/${rev.id}/restore`, { base_version: 1 })).status).toBe(409)
+  })
+})
+
 describe('木の移動', () => {
   it('作成は兄弟の末尾に入る', async () => {
     const root = await create('root')

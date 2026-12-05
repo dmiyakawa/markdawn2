@@ -318,6 +318,31 @@ function list_revisions(int $pageId): array
     return $st->fetchAll();
 }
 
+/**
+ * 履歴の版の内容に戻す。今の内容は履歴に積んでから置き換えるので、戻したこと自体も取り消せる。
+ * base_version で、戻す操作をしている画面が最新の版を見ていることを確かめる。
+ */
+function restore_revision(int $revisionId, array $data, string $user): array
+{
+    $baseVersion = req_int($data, 'base_version', 1);
+    return with_write_tx(function (PDO $pdo) use ($revisionId, $baseVersion, $user) {
+        $rev = get_revision($revisionId);
+        $current = find_live_page($pdo, (int)$rev['page_id']);
+        if ($current['version'] !== $baseVersion) {
+            throw new HttpError(409, 'conflict', '他の場所で更新されています', ['current' => $current]);
+        }
+        if ($current['title'] === $rev['title'] && $current['body'] === $rev['body']) {
+            return $current;
+        }
+        push_revision($pdo, $current);
+        $st = $pdo->prepare(
+            'UPDATE pages SET title = ?, body = ?, version = version + 1, updated_at = ?, updated_by = ? WHERE id = ?'
+        );
+        $st->execute([$rev['title'], $rev['body'], now_utc(), $user, $current['id']]);
+        return find_live_page($pdo, $current['id']);
+    });
+}
+
 function get_revision(int $id): array
 {
     $st = db()->prepare('SELECT id, page_id, version, title, body, created_at, created_by FROM revisions WHERE id = ?');

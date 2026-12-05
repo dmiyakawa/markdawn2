@@ -8,6 +8,7 @@ require __DIR__ . '/lib/http.php';
 require __DIR__ . '/lib/db.php';
 require __DIR__ . '/lib/pages.php';
 require __DIR__ . '/lib/images.php';
+require __DIR__ . '/lib/search.php';
 
 /** 200 以外を返したいときに処理が返す */
 final class Reply
@@ -37,6 +38,8 @@ function routes(): array
         ['POST', '#^pages/(?<id>\d+)/restore$#', fn($m) => restore_page((int)$m['id'])],
         ['GET', '#^pages/(?<id>\d+)/revisions$#', fn($m) => list_revisions((int)$m['id'])],
         ['GET', '#^revisions/(?<id>\d+)$#', fn($m) => get_revision((int)$m['id'])],
+        ['POST', '#^revisions/(?<id>\d+)/restore$#', fn($m) => restore_revision((int)$m['id'], $json(), current_user())],
+        ['GET', '#^search$#', fn() => search_pages(is_string($_GET['q'] ?? null) ? $_GET['q'] : '')],
         ['POST', '#^images$#', fn() => new Reply(201, upload_image(current_user()))],
         ['GET', '#^trash$#', fn() => list_trash()],
         ['DELETE', '#^trash/(?<id>\d+)$#', function ($m) {

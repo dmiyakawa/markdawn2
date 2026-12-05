@@ -11,6 +11,8 @@ const props = defineProps<{
   initial: string
   /** 画像を受け取り、本文に書く URL を返す */
   uploadImage: (file: File) => Promise<string>
+  /** 読むだけ(履歴の表示など) */
+  readonly?: boolean
 }>()
 const emit = defineEmits<{ change: [markdown: string]; ready: [] }>()
 
@@ -87,6 +89,7 @@ onMounted(async () => {
   c.editor.config((ctx) => ctx.update(uploadConfig.key, (prev) => ({ ...prev, uploader }))).use(upload)
   c.on((listener) => listener.markdownUpdated((_ctx, markdown) => emit('change', markdown)))
   await c.create()
+  if (props.readonly) c.setReadonly(true)
   if (destroyed) {
     await c.destroy()
     return

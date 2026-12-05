@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { api, type PageSummary } from './api'
+import { api, type PageSummary, type SearchHit } from './api'
 import { ancestorIds, buildTree, dropDestination, type DropPlace } from './tree'
 import PageEditor from './components/PageEditor.vue'
 import TreeItem from './components/TreeItem.vue'
+import TrashView from './components/TrashView.vue'
+
+type Route = { kind: 'home' } | { kind: 'page'; id: number } | { kind: 'trash' }
 
 const EXPANDED_KEY = 'markdawn2.expanded'
 
@@ -14,9 +17,60 @@ const expanded = ref(new Set<number>(loadExpanded()))
 const draggingId = ref<number | null>(null)
 const sidebarOpen = ref(false)
 
-/** 表示中のページ。URL(#/p/<id>)が変わっても、保存が終わるまでは切り替えない */
-const currentId = ref<number | null>(null)
+/** 表示中の画面。URL が変わっても、編集中のページの保存が終わるまでは切り替えない */
+const route = ref<Route>({ kind: 'home' })
+const currentId = computed(() => (route.value.kind === 'page' ? route.value.id : null))
+/** 履歴の版に戻したときなどに、編集画面を作り直すための番号 */
+const editorGeneration = ref(0)
 const editor = ref<InstanceType<typeof PageEditor>>()
+
+// 検索(F7)。入力が止まってから問い合わせ、古い応答は捨てる
+const query = ref('')
+const hits = ref<SearchHit[] | null>(null)
+const searchError = ref<string | null>(null)
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+let searchSeq = 0
+
+function onQueryInput(e: Event) {
+  query.value = (e.target as HTMLInputElement).value
+  if (searchTimer) clearTimeout(searchTimer)
+  if (query.value.trim() === '') {
+    hits.value = null
+    searchError.value = null
+    return
+  }
+  searchTimer = setTimeout(runSearch, 300)
+}
+
+async function runSearch() {
+  const seq = ++searchSeq
+  try {
+    const r = await api.search(query.value)
+    if (seq === searchSeq) {
+      hits.value = r
+      searchError.value = null
+    }
+  } catch (e) {
+    if (seq === searchSeq) searchError.value = e instanceof Error ? e.message : String(e)
+  }
+}
+
+function clearSearch() {
+  query.value = ''
+  hits.value = null
+  searchError.value = null
+}
+
+/** snippet を、検索語の部分とそれ以外に分ける(強調表示用。v-html は使わない) */
+function highlight(text: string): { text: string; hit: boolean }[] {
+  const terms = query.value.split(/[\s　]+/).filter((t) => t !== '')
+  if (terms.length === 0) return [{ text, hit: false }]
+  const re = new RegExp(`(${terms.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'gi')
+  return text
+    .split(re)
+    .filter((part) => part !== '')
+    .map((part) => ({ text: part, hit: terms.some((t) => t.toLowerCase() === part.toLowerCase()) }))
+}
 
 function loadExpanded(): number[] {
   try {
@@ -46,9 +100,19 @@ function expandTo(id: number) {
   saveExpanded()
 }
 
-function idFromHash(): number | null {
+function routeFromHash(): Route {
   const m = location.hash.match(/^#\/p\/(\d+)$/)
-  return m ? Number(m[1]) : null
+  if (m) return { kind: 'page', id: Number(m[1]) }
+  if (location.hash === '#/trash') return { kind: 'trash' }
+  return { kind: 'home' }
+}
+
+function sameRoute(a: Route, b: Route): boolean {
+  return a.kind === b.kind && (a.kind !== 'page' || (b.kind === 'page' && a.id === b.id))
+}
+
+function hashOf(r: Route): string {
+  return r.kind === 'page' ? `#/p/${r.id}` : r.kind === 'trash' ? '#/trash' : '#/'
 }
 
 async function reloadList() {
@@ -62,23 +126,22 @@ async function reloadList() {
 
 let navigating = false
 async function onHashChange() {
-  const next = idFromHash()
-  if (next === currentId.value || navigating) return
+  if (sameRoute(routeFromHash(), route.value) || navigating) return
   navigating = true
   try {
     const ok = (await editor.value?.flush()) ?? true
     if (!ok && !confirm('保存できていない変更があります。このまま移動すると失われます。移動しますか?')) {
-      history.replaceState(null, '', currentId.value === null ? '#/' : `#/p/${currentId.value}`)
+      history.replaceState(null, '', hashOf(route.value))
       return
     }
-    currentId.value = idFromHash()
+    route.value = routeFromHash()
     sidebarOpen.value = false
     if (currentId.value !== null) expandTo(currentId.value)
   } finally {
     navigating = false
   }
-  // 保存を待つ間に、さらに別のページが選ばれていたら追いかける
-  if (idFromHash() !== currentId.value) void onHashChange()
+  // 保存を待つ間に、さらに別の画面が選ばれていたら追いかける
+  if (!sameRoute(routeFromHash(), route.value)) void onHashChange()
 }
 
 function onBeforeUnload(e: BeforeUnloadEvent) {
@@ -100,6 +163,22 @@ async function createPage(parentId: number | null) {
 
 function onSaved(p: { id: number; title: string; updated_at: string }) {
   pages.value = pages.value.map((x) => (x.id === p.id ? { ...x, title: p.title, updated_at: p.updated_at } : x))
+}
+
+function onReload() {
+  editorGeneration.value++
+}
+
+async function onDeleted() {
+  await reloadList()
+  // 編集画面はもう保存するものがないので、確認なしで離れる
+  route.value = { kind: 'home' }
+  history.replaceState(null, '', '#/')
+}
+
+async function onTrashChanged(restoredId?: number) {
+  await reloadList()
+  if (restoredId !== undefined) location.hash = `#/p/${restoredId}`
 }
 
 async function moveTo(draggedId: number, dest: { parent_id: number | null; index: number }) {
@@ -134,7 +213,7 @@ onMounted(async () => {
   window.addEventListener('hashchange', onHashChange)
   window.addEventListener('beforeunload', onBeforeUnload)
   await reloadList()
-  currentId.value = idFromHash()
+  route.value = routeFromHash()
   if (currentId.value !== null) expandTo(currentId.value)
 })
 
@@ -151,8 +230,40 @@ onBeforeUnmount(() => {
         <a class="app-name" href="#/">markdawn2</a>
         <button type="button" class="new-page" @click="createPage(null)">+ 新しいページ</button>
       </div>
+      <div class="search">
+        <input
+          type="search"
+          class="search-input"
+          placeholder="検索"
+          aria-label="検索"
+          :value="query"
+          @input="onQueryInput"
+          @keydown.esc="clearSearch"
+        />
+      </div>
       <p v-if="listError" class="list-error">一覧を読めません: {{ listError }}</p>
+      <div v-if="query.trim() !== ''" class="search-results" aria-live="polite">
+        <p v-if="searchError" class="list-error">検索できません: {{ searchError }}</p>
+        <p v-else-if="hits && hits.length === 0" class="muted search-empty">見つかりませんでした</p>
+        <ul v-else-if="hits">
+          <li v-for="h in hits" :key="h.id">
+            <a :href="`#/p/${h.id}`" class="search-hit" :class="{ current: currentId === h.id }">
+              <span class="search-hit-title">
+                <template v-for="(part, i) in highlight(h.title || '無題')" :key="i">
+                  <mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template>
+                </template>
+              </span>
+              <span class="search-hit-snippet">
+                <template v-for="(part, i) in highlight(h.snippet)" :key="i">
+                  <mark v-if="part.hit">{{ part.text }}</mark><template v-else>{{ part.text }}</template>
+                </template>
+              </span>
+            </a>
+          </li>
+        </ul>
+      </div>
       <ul
+        v-show="query.trim() === ''"
         class="tree"
         role="tree"
         @dragover="(e) => draggingId !== null && e.target === e.currentTarget && e.preventDefault()"
@@ -173,10 +284,20 @@ onBeforeUnmount(() => {
           @drop="onDrop"
         />
       </ul>
+      <a class="trash-link" href="#/trash" :class="{ current: route.kind === 'trash' }">ゴミ箱</a>
     </nav>
     <main class="main">
       <button type="button" class="sidebar-toggle" aria-label="ページ一覧" @click="sidebarOpen = !sidebarOpen">☰</button>
-      <PageEditor v-if="currentId !== null" :key="currentId" ref="editor" :id="currentId" @saved="onSaved" />
+      <PageEditor
+        v-if="currentId !== null"
+        :key="`${currentId}:${editorGeneration}`"
+        ref="editor"
+        :id="currentId"
+        @saved="onSaved"
+        @reload="onReload"
+        @deleted="onDeleted"
+      />
+      <TrashView v-else-if="route.kind === 'trash'" @changed="onTrashChanged" />
       <div v-else class="page-message">
         <p v-if="pages.length === 0">ページがまだありません。左上の「+ 新しいページ」から作ってください。</p>
         <p v-else>左の一覧からページを選んでください。</p>

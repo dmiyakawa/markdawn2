@@ -1,15 +1,21 @@
 <script setup lang="ts">
-// 1ページの編集画面。タイトル、本文、保存状態、衝突時の選択。
+// 1ページの編集画面。タイトル、本文、保存状態、衝突時の選択、
+// ソース表示、履歴、書き出し、削除。
 // ページごとに作り直される(親が :key に ID を使う)。
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { api, ApiError, type Page } from '../api'
+import { api, ApiError, type Page, type Revision } from '../api'
 import { PageSession, type SessionSnapshot } from '../autosave'
 import CrepeEditor from './CrepeEditor.vue'
+import RevisionsPanel from './RevisionsPanel.vue'
 
 const props = defineProps<{ id: number }>()
 const emit = defineEmits<{
   /** タイトルが保存されたとき。サイドバーの表示を合わせる */
   saved: [page: { id: number; title: string; updated_at: string }]
+  /** サーバ側の内容が置き換わった(履歴の版に戻した)。親が作り直す */
+  reload: []
+  /** ゴミ箱に移した */
+  deleted: [id: number]
 }>()
 
 const loadError = ref<string | null>(null)
@@ -20,6 +26,10 @@ const editorInitial = ref('')
 const editorGeneration = ref(0)
 const editor = ref<InstanceType<typeof CrepeEditor>>()
 const titleInput = ref<HTMLInputElement>()
+/** WYSIWYG か、Markdown のソースをそのまま編集するか(F10) */
+const mode = ref<'wysiwyg' | 'source'>('wysiwyg')
+const showRevisions = ref(false)
+const busy = ref(false)
 let unsubscribe: (() => void) | null = null
 
 // Crepe は読み込んだ Markdown の表記を揃える(例: & を \& に)。そのため、エディタから読んだ本文は
@@ -87,16 +97,98 @@ function onTitleKeydown(e: KeyboardEvent) {
   }
 }
 
+/** エディタを、session が今持っている本文で作り直す */
+function reloadEditor() {
+  loadedBody = session.value?.snapshot().body ?? ''
+  baselineMarkdown = null
+  editorInitial.value = loadedBody
+  editorGeneration.value++
+}
+
 async function resolve(choice: 'theirs' | 'mine') {
   const s = session.value
   if (!s) return
   await s.resolveConflict(choice)
-  if (choice === 'theirs') {
-    loadedBody = s.snapshot().body
-    baselineMarkdown = null
-    editorInitial.value = loadedBody
-    editorGeneration.value++
+  if (choice === 'theirs' && mode.value === 'wysiwyg') reloadEditor()
+}
+
+function toggleSource() {
+  if (mode.value === 'wysiwyg') {
+    syncBody()
+    mode.value = 'source'
+  } else {
+    mode.value = 'wysiwyg'
+    reloadEditor()
   }
+}
+
+function onSourceInput(e: Event) {
+  session.value?.edit({ body: (e.target as HTMLTextAreaElement).value })
+}
+
+/** 保存を済ませる。済ませられなければ理由を知らせて false */
+async function settle(): Promise<boolean> {
+  const s = session.value
+  if (!s) return false
+  syncBody()
+  await s.flush()
+  if (s.snapshot().state === 'conflict') {
+    alert('先に、上に出ている衝突を解決してください')
+    return false
+  }
+  if (s.hasUnsaved) {
+    alert('保存できていない変更があるため、この操作はできません')
+    return false
+  }
+  return true
+}
+
+async function restoreRevision(rev: Revision) {
+  const s = session.value
+  if (!s || busy.value) return
+  busy.value = true
+  try {
+    if (!(await settle())) return
+    const page = await api.restoreRevision(rev.id, s.baseVersion)
+    emit('saved', { id: page.id, title: page.title, updated_at: page.updated_at })
+    showRevisions.value = false
+    emit('reload')
+  } catch (e) {
+    alert(`戻せませんでした: ${e instanceof Error ? e.message : e}`)
+  } finally {
+    busy.value = false
+  }
+}
+
+async function trash() {
+  const s = session.value
+  if (!s || busy.value) return
+  const title = s.snapshot().title || '無題'
+  if (!confirm(`「${title}」と子ページをゴミ箱に移します。よろしいですか?`)) return
+  busy.value = true
+  try {
+    if (!(await settle())) return
+    await api.trashPage(s.id)
+    emit('deleted', s.id)
+  } catch (e) {
+    alert(`削除できませんでした: ${e instanceof Error ? e.message : e}`)
+  } finally {
+    busy.value = false
+  }
+}
+
+/** .md として書き出す(F12)。タイトルがあれば先頭に見出しとして入れる */
+function exportMarkdown() {
+  syncBody()
+  const { title, body } = session.value!.snapshot()
+  const text = title ? `# ${title}\n\n${body}` : body
+  const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' })
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(blob)
+  // ファイル名に使えない文字を置き換える
+  a.download = `${(title || 'untitled').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 100)}.md`
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
 
 async function uploadImage(file: File): Promise<string> {
@@ -141,6 +233,14 @@ defineExpose({
   <article v-else-if="session && snap" class="page">
     <header class="page-header">
       <span class="save-status" :data-state="snap.state" role="status">{{ statusText }}</span>
+      <div class="page-actions">
+        <button type="button" :aria-pressed="mode === 'source'" @click="toggleSource">
+          {{ mode === 'source' ? 'WYSIWYG に戻る' : 'ソース' }}
+        </button>
+        <button type="button" @click="showRevisions = true">履歴</button>
+        <button type="button" @click="exportMarkdown">.md で書き出す</button>
+        <button type="button" class="danger" :disabled="busy" @click="trash">削除</button>
+      </div>
     </header>
     <div v-if="snap.state === 'conflict'" class="conflict" role="alert">
       <p>
@@ -162,6 +262,7 @@ defineExpose({
       @keydown="onTitleKeydown"
     />
     <CrepeEditor
+      v-if="mode === 'wysiwyg'"
       ref="editor"
       :key="editorGeneration"
       :initial="editorInitial"
@@ -169,6 +270,15 @@ defineExpose({
       @ready="onEditorReady"
       @change="(md) => session?.edit({ body: toStored(md) })"
     />
+    <textarea
+      v-else
+      class="source-editor"
+      aria-label="Markdown のソース"
+      spellcheck="false"
+      :value="snap.body"
+      @input="onSourceInput"
+    ></textarea>
+    <RevisionsPanel v-if="showRevisions" :page-id="session.id" @close="showRevisions = false" @restore="restoreRevision" />
   </article>
   <div v-else class="page-message">読み込み中…</div>
 </template>

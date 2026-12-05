@@ -4,7 +4,7 @@
 // 使い方: node tests/e2e/app.e2e.mjs <stage ディレクトリ> <スクリーンショットの出力先ディレクトリ>
 // Playwright は ~/work-misc/browser-check に入っているものを使う(このリポジトリには入れない)。
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -263,6 +263,93 @@ try {
     await status.filter({ hasText: '保存済み' }).waitFor({ timeout: 10000 })
     assert.match((await apiGet(`pages/${childId}`)).body, /```mermaid\ngraph LR\nA-->B\n```/)
     await page.screenshot({ path: join(shotDir, 'editor.png') })
+  })
+
+  await step('検索で本文やタイトルから探せる(3文字以上・2文字・Esc で戻る)', async () => {
+    const box = page.getByLabel('検索')
+    await box.fill('切り替え直前')
+    const hit = page.locator('.search-hit', { hasText: '子ページ' })
+    await hit.waitFor()
+    assert.ok((await hit.locator('mark').count()) > 0, '検索語が強調される')
+    await page.screenshot({ path: join(shotDir, 'search.png') })
+    await box.fill('画像')
+    await page.locator('.search-hit', { hasText: '最初のページ' }).waitFor()
+    await page.locator('.search-hit', { hasText: '最初のページ' }).click()
+    await page.waitForURL(new RegExp(`/p/${parentId}$`))
+    await box.press('Escape')
+    await page.locator('.tree-link', { hasText: '子ページ' }).waitFor()
+  })
+
+  await step('ソース表示で Markdown を直接直し、WYSIWYG に戻ると反映されている', async () => {
+    await page.locator('.tree-link', { hasText: '子ページ' }).click()
+    await page.waitForURL(new RegExp(`/p/${childId}$`))
+    await page.getByRole('button', { name: 'ソース' }).click()
+    const src = page.getByLabel('Markdown のソース')
+    assert.match(await src.inputValue(), /```mermaid/)
+    await src.press('Control+End')
+    await src.pressSequentially('\n\n**ソースで追記**')
+    await waitForSavedBody(childId, /\*\*ソースで追記\*\*/)
+    await page.getByRole('button', { name: 'WYSIWYG に戻る' }).click()
+    await page.locator('.ProseMirror strong', { hasText: 'ソースで追記' }).waitFor()
+    // 戻しただけでは保存は走らない(版が変わらない)
+    const v = (await apiGet(`pages/${childId}`)).version
+    await page.waitForTimeout(2500)
+    assert.equal((await apiGet(`pages/${childId}`)).version, v)
+  })
+
+  await step('履歴の版を表示し、その版に戻せる', async () => {
+    await page.locator('.tree-link', { hasText: '最初のページ' }).click()
+    await page.waitForURL(new RegExp(`/p/${parentId}$`))
+    const revsBefore = await apiGet(`pages/${parentId}/revisions`)
+    assert.ok(revsBefore.length > 0, '上書きしたときの履歴がある')
+    const target = await apiGet(`revisions/${revsBefore[0].id}`)
+    await page.getByRole('button', { name: '履歴' }).click()
+    const dialog = page.getByRole('dialog', { name: '履歴' })
+    await dialog.locator('.revision-list button').first().click()
+    await dialog.locator('.revision-preview .ProseMirror').waitFor()
+    await page.screenshot({ path: join(shotDir, 'revisions.png') })
+    await dialog.getByRole('button', { name: 'この版に戻す' }).click()
+    await dialog.waitFor({ state: 'detached' })
+    await waitForSavedBody(parentId, new RegExp(`^${target.body.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`))
+    assert.equal((await apiGet(`pages/${parentId}/revisions`)).length, revsBefore.length + 1, '戻す前の内容も履歴に残る')
+    // 画面も戻した内容で作り直されている
+    await page.getByLabel('タイトル').waitFor()
+    const shown = await page.locator('.ProseMirror').innerText()
+    assert.ok(shown.includes('[他]'), `戻した版が表示される: ${shown}`)
+  })
+
+  await step('.md で書き出せる(先頭にタイトルの見出し)', async () => {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: '.md で書き出す' }).click(),
+    ])
+    assert.equal(download.suggestedFilename(), '最初のページ.md')
+    const text = readFileSync(await download.path(), 'utf8')
+    assert.match(text, /^# 最初のページ\n\n本文です。/)
+  })
+
+  await step('削除するとゴミ箱に入り、元に戻せ、完全に削除もできる', async () => {
+    await page.locator('.tree-link', { hasText: '子ページ' }).click()
+    await page.waitForURL(new RegExp(`/p/${childId}$`))
+    page.once('dialog', (d) => d.accept())
+    await page.getByRole('button', { name: '削除' }).click()
+    await page.waitForURL(/#\/$/)
+    await page.waitForFunction(() => ![...document.querySelectorAll('.tree-link')].some((a) => a.textContent === '子ページ'))
+    await page.getByRole('link', { name: 'ゴミ箱' }).click()
+    const row = page.locator('.trash-list li', { hasText: '子ページ' })
+    await row.getByRole('button', { name: '元に戻す' }).click()
+    await page.waitForURL(new RegExp(`/p/${childId}$`))
+    await page.locator('.tree-link', { hasText: '子ページ' }).waitFor()
+
+    page.once('dialog', (d) => d.accept())
+    await page.getByRole('button', { name: '削除' }).click()
+    await page.waitForURL(/#\/$/)
+    await page.getByRole('link', { name: 'ゴミ箱' }).click()
+    page.once('dialog', (d) => d.accept())
+    await page.locator('.trash-list li', { hasText: '子ページ' }).getByRole('button', { name: '完全に削除' }).click()
+    await page.getByText('ゴミ箱は空です。').waitFor()
+    assert.deepEqual(await apiGet('trash'), [])
+    assert.equal((await fetch(`${base}api.php/pages/${childId}`)).status, 404)
   })
 
   await step('狭い画面では一覧を開閉できる', async () => {

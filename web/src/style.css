@@ -155,3 +155,150 @@ button { font: inherit; cursor: pointer; }
   .sidebar-toggle { display: block; }
   .page { padding: 52px 16px 120px; }
 }
+
+.muted { color: var(--muted); font-size: 13px; }
+
+/* 検索 */
+.search { padding: 0 10px 8px; }
+.search-input {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font: inherit;
+  font-size: 13px;
+  background: #fff;
+}
+.search-results { flex: 1; }
+.search-results ul { list-style: none; margin: 0; padding: 0 4px; }
+.search-empty { padding: 0 10px; }
+.search-hit {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 4px;
+  color: inherit;
+  text-decoration: none;
+}
+.search-hit:hover { background: var(--hover); }
+.search-hit.current { background: var(--current); }
+.search-hit-title { display: block; font-size: 14px; font-weight: 500; }
+.search-hit-snippet {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+mark { background: #fbe9a6; color: inherit; border-radius: 2px; }
+
+.trash-link {
+  display: block;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: var(--muted);
+  text-decoration: none;
+  border-top: 1px solid var(--border);
+}
+.trash-link:hover { background: var(--hover); }
+.trash-link.current { background: var(--current); color: inherit; }
+
+/* ページの操作 */
+.page-header { align-items: center; gap: 12px; flex-wrap: wrap; }
+.save-status { margin-right: auto; }
+.page-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.page-actions button, .trash-list button, .revision-actions button {
+  border: 1px solid var(--border);
+  background: #fff;
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 12px;
+  color: inherit;
+}
+.page-actions button:hover, .trash-list button:hover { background: var(--hover); }
+.page-actions button[aria-pressed='true'] { background: var(--current); }
+button.danger { color: var(--danger); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button:disabled { opacity: 0.5; cursor: default; }
+
+.source-editor {
+  width: 100%;
+  min-height: 60vh;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+  font: 14px/1.6 ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  resize: vertical;
+  margin-top: 8px;
+}
+
+/* ダイアログ(履歴) */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 0.3);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  padding: 16px;
+}
+.dialog {
+  background: #fff;
+  border-radius: 10px;
+  width: min(1100px, 100%);
+  height: min(800px, 100%);
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 10px 40px rgb(0 0 0 / 0.2);
+}
+.dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.dialog-header h2 { font-size: 16px; margin: 0; }
+.dialog-close { border: none; background: none; font-size: 20px; color: var(--muted); }
+.dialog-error { color: var(--danger); padding: 0 16px; font-size: 13px; }
+.revisions-body { display: grid; grid-template-columns: 240px 1fr; flex: 1; min-height: 0; }
+.revision-list { list-style: none; margin: 0; padding: 8px; overflow-y: auto; border-right: 1px solid var(--border); }
+.revision-list li.muted { padding: 8px; }
+.revision-list button {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: none;
+  padding: 6px 8px;
+  border-radius: 4px;
+  color: inherit;
+}
+.revision-list button:hover { background: var(--hover); }
+.revision-list button.current { background: var(--current); }
+.revision-time { display: block; font-size: 13px; }
+.revision-title { display: block; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.revision-preview { overflow-y: auto; padding: 12px 24px; }
+.revision-preview > .muted { margin-top: 24px; }
+.revision-actions { display: flex; align-items: center; gap: 10px; }
+.revision-preview-title { font-size: 26px; margin: 16px 0 0; }
+
+/* ゴミ箱 */
+.trash { max-width: 900px; margin: 0 auto; padding: 24px; }
+.trash h1 { font-size: 24px; }
+.trash-list { list-style: none; padding: 0; }
+.trash-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+.trash-title { flex: 1; min-width: 10em; }
+
+@media (max-width: 720px) {
+  .revisions-body { grid-template-columns: 1fr; grid-template-rows: 30% 1fr; }
+  .revision-list { border-right: none; border-bottom: 1px solid var(--border); }
+}
