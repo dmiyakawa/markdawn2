@@ -120,6 +120,24 @@ button { font: inherit; cursor: pointer; }
 }
 .page-message { padding: 48px 24px; color: var(--muted); text-align: center; }
 
+/* ログインの期限切れ。スクロールしても見えるよう、上に貼り付ける */
+.auth-lost {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 8px 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: #fdf1f0;
+  font-size: 14px;
+}
+.auth-lost p { margin: 0; flex: 1 1 20em; }
+
 .conflict {
   border: 1px solid var(--danger);
   background: #fdf1f0;
@@ -175,6 +193,8 @@ button { font: inherit; cursor: pointer; }
   }
   .sidebar-header .new-page { margin-left: auto; }
   .page { padding: 52px 16px 120px; }
+  /* 左上の ☰ ボタンに重ならないようにする */
+  .auth-lost { margin-left: 56px; }
 }
 
 .muted { color: var(--muted); font-size: 13px; }

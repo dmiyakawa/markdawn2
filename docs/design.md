@@ -44,6 +44,7 @@
 4. 送信は同時に1つまでにする。送信中に入力があれば、終わった後にもう一度送る
 5. 保存されていない変更がある間は `beforeunload` で警告する
 6. 別のページへ移る前に保存を済ませる。保存できなかったときは、移動するか確かめる
+7. ログインの期限が切れたら(401)、画面の上に知らせを出し、保存は間隔を空けて再試行し続ける。「ログインし直す」で `relogin.html` を別のタブに開く。このタブは読み直さないので、保存していない変更は残る。`relogin.html` は認証を通った後に表示され、`BroadcastChannel` で元のタブに知らせて閉じる。元のタブは、その知らせを受けたとき、またはタブに戻ったときに、一覧の読み直しと保存をすぐやり直す
 
 実装は `web/src/autosave.ts`(Vue に依存しない)と `web/src/components/PageEditor.vue`。気をつける点が2つある。
 
@@ -136,6 +137,7 @@ CREATE VIRTUAL TABLE pages_fts USING fts5(
 - PHP の `upload_max_filesize` は既定で 2MB と小さいので、アプリのディレクトリだけ 21MB に上げる(画像の上限は 20MB)
 - `lib/` は Web から読めないようにする。`<Directory>` の `Require all denied` では効かない。後から適用される `<Location /restricted/>` の `Require` に上書きされるためで、手元で動かした Apache で、ログインすれば見えてしまうことを確かめた。そこで、認可より前に効く `RedirectMatch 404` を使う
 - `files/` にも `<Location /restricted/>` の認証がかかる(同じく手元の Apache で確認)
+- mod_auth_openidc のセッションは、何も指定しないと 5 分間リクエストがないだけで切れる(`OIDCSessionInactivityTimeout` の既定値)。アプリは入力したときしか通信しないので、読んでいるだけで期限が切れる。本番で実際に起きた。そこで期限を延ばす。また、セッションを Cookie に持たせる(`OIDCSessionType client-cookie`)。既定ではサーバの共有メモリに置かれ、logrotate が毎晩行う reload で消えるおそれがあるため。ブラウザから API への通信(fetch)では、期限が切れていると mod_auth_openidc はログイン画面へ転送せずに 401 を返す
 
 開発とテストでは、Apache の Alias の代わりに `scripts/dev-router.php` を PHP の組み込みサーバのルーターとして使う。このルーターは `files/<sha256>.<ext>` をデータディレクトリから返す。
 

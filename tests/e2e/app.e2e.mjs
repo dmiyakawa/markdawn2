@@ -389,9 +389,30 @@ try {
     await page.screenshot({ path: join(shotDir, 'narrow.png') })
   })
 
+  await step('ログインが切れたら知らせ、別のタブでログインし直すと保存を続ける', async () => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    // mod_auth_openidc の期限切れの代わりに、API への通信に 401 を返す
+    await page.route('**/api.php/**', (r) => r.fulfill({ status: 401, contentType: 'text/html', body: '<p>Unauthorized</p>' }))
+    await page.locator('.ProseMirror').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type('ログイン切れの間の入力')
+    const banner = page.locator('.auth-lost')
+    await banner.waitFor({ timeout: 10000 })
+    assert.doesNotMatch((await apiGet(`pages/${parentId}`)).body, /ログイン切れの間の入力/)
+    await page.screenshot({ path: join(shotDir, 'auth-lost.png') })
+
+    await page.unroute('**/api.php/**')
+    const [popup] = await Promise.all([page.waitForEvent('popup'), banner.getByRole('button', { name: 'ログインし直す' }).click()])
+    await waitForSavedBody(parentId, /ログイン切れの間の入力/)
+    await banner.waitFor({ state: 'detached' })
+    await popup.waitForEvent('close', { timeout: 5000 })
+    assert.equal(await page.locator('.save-status').textContent(), '保存済み')
+  })
+
   await step('ブラウザのエラーが出ていない', async () => {
-    // 衝突を起こしたときの 409 と、SVG を断ったときの 415 はブラウザが記録するが、想定どおりのもの
-    assert.deepEqual(errors.filter((e) => !/status of (409|415)/.test(e)), [])
+    // 衝突を起こしたときの 409、SVG を断ったときの 415、ログイン切れを模した 401 は
+    // ブラウザが記録するが、想定どおりのもの
+    assert.deepEqual(errors.filter((e) => !/status of (401|409|415)/.test(e)), [])
   })
 } catch {
   // 結果は下でまとめて出す

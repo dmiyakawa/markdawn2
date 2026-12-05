@@ -58,6 +58,25 @@ export class ApiError extends Error {
 
 const API = 'api.php'
 
+// ログインの期限切れ。mod_auth_openidc は、画面の遷移でない(fetch の)リクエストには
+// ログイン画面へ転送せずに 401 を返す。そのときと、通じるようになったときを知らせる
+let authLost = false
+const authListeners = new Set<(lost: boolean) => void>()
+
+/** ログインが切れた(true)/通じるようになった(false)ときに呼ばれる。解除する関数を返す */
+export function onAuthChange(fn: (lost: boolean) => void): () => void {
+  authListeners.add(fn)
+  return () => authListeners.delete(fn)
+}
+
+function setAuthLost(lost: boolean) {
+  if (lost === authLost) return
+  authLost = lost
+  for (const fn of authListeners) fn(lost)
+}
+
+const AUTH_MESSAGE = 'ログインの期限が切れています'
+
 export interface UploadedImage {
   url: string
   sha256: string
@@ -83,15 +102,24 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   } catch {
     throw new ApiError(0, 'network', 'サーバに接続できません')
   }
-  if (res.status === 204) return undefined as T
+  if (res.status === 401) {
+    setAuthLost(true)
+    throw new ApiError(401, 'unauthenticated', AUTH_MESSAGE)
+  }
+  if (res.status === 204) {
+    setAuthLost(false)
+    return undefined as T
+  }
   const text = await res.text()
   let data: unknown
   try {
     data = JSON.parse(text)
   } catch {
-    // ログインの期限切れで OIDC のログイン画面(HTML)が返ってきた場合など
-    throw new ApiError(res.status, 'not_json', `サーバの応答を読めません (HTTP ${res.status})。ログインし直してください`)
+    // JSON でないのは、OIDC のログイン画面(HTML)が返ってきたとき。401 と同じに扱う
+    setAuthLost(true)
+    throw new ApiError(401, 'unauthenticated', AUTH_MESSAGE)
   }
+  setAuthLost(false)
   if (!res.ok) {
     const err = (data as { error?: { code?: string; message?: string; current?: Page } }).error ?? {}
     throw new ApiError(res.status, err.code ?? 'unknown', err.message ?? `HTTP ${res.status}`, err.current)

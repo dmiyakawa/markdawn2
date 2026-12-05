@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { api, type PageSummary, type SearchHit } from './api'
+import { api, onAuthChange, type PageSummary, type SearchHit } from './api'
 import { ancestorIds, buildTree, dropDestination, type DropPlace } from './tree'
 import PageEditor from './components/PageEditor.vue'
 import TreeItem from './components/TreeItem.vue'
@@ -15,6 +15,27 @@ const listError = ref<string | null>(null)
 const tree = computed(() => buildTree(pages.value))
 const expanded = ref(new Set<number>(loadExpanded()))
 const draggingId = ref<number | null>(null)
+/** ログインの期限が切れて、サーバと通信できない */
+const authLost = ref(false)
+let authChannel: BroadcastChannel | null = null
+let offAuthChange: (() => void) | null = null
+
+/** 別のタブでログインし直す。このタブは読み直さないので、保存されていない変更は残る */
+function relogin() {
+  window.open('relogin.html', 'markdawn2-relogin')
+}
+
+/** ログインし直したと思われるとき(知らせが来た、このタブに戻った)に、止まっていた通信をやり直す */
+async function retryAfterRelogin() {
+  if (!authLost.value) return
+  await reloadList()
+  if (!authLost.value) await editor.value?.retry()
+}
+
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible') void retryAfterRelogin()
+}
+
 /** 狭い画面でサイドバーを開いているか(広い画面では常に表示) */
 const sidebarOpen = ref(false)
 
@@ -218,6 +239,13 @@ function onDropToRootEnd(e: DragEvent) {
 onMounted(async () => {
   window.addEventListener('hashchange', onHashChange)
   window.addEventListener('beforeunload', onBeforeUnload)
+  window.addEventListener('focus', retryAfterRelogin)
+  document.addEventListener('visibilitychange', onVisibilityChange)
+  offAuthChange = onAuthChange((lost) => (authLost.value = lost))
+  if ('BroadcastChannel' in window) {
+    authChannel = new BroadcastChannel('markdawn2-auth')
+    authChannel.onmessage = () => void retryAfterRelogin()
+  }
   await reloadList()
   route.value = routeFromHash()
   if (currentId.value !== null) expandTo(currentId.value)
@@ -226,6 +254,10 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   window.removeEventListener('hashchange', onHashChange)
   window.removeEventListener('beforeunload', onBeforeUnload)
+  window.removeEventListener('focus', retryAfterRelogin)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+  offAuthChange?.()
+  authChannel?.close()
 })
 </script>
 
@@ -297,6 +329,13 @@ onBeforeUnmount(() => {
     <div v-if="sidebarOpen" class="sidebar-backdrop" @click="sidebarOpen = false"></div>
     <main class="main">
       <button type="button" class="sidebar-toggle" aria-label="ページ一覧を開く" @click="sidebarOpen = true">☰</button>
+      <div v-if="authLost" class="auth-lost" role="alert">
+        <p>
+          ログインの期限が切れたため、保存できません。別のタブでログインし直すと、このタブで保存を続けます。
+          このタブは閉じたり読み直したりしないでください(保存していない変更が失われます)。
+        </p>
+        <button type="button" class="primary" @click="relogin">ログインし直す</button>
+      </div>
       <PageEditor
         v-if="currentId !== null"
         :key="`${currentId}:${editorGeneration}`"

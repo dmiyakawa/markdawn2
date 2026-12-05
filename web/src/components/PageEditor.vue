@@ -225,6 +225,17 @@ defineExpose({
     syncBody()
     return session.value?.hasUnsaved ?? false
   },
+  /** ログインし直した後に呼ぶ。読み込めなかったページは読み直し、保存できていない変更はすぐ送る */
+  async retry(): Promise<void> {
+    if (loadError.value !== null) {
+      emit('reload')
+      return
+    }
+    const s = session.value
+    if (!s || s.snapshot().state !== 'error') return
+    syncBody()
+    await s.flush()
+  },
 })
 </script>
 

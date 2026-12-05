@@ -120,6 +120,23 @@ describe('PageSession', () => {
     expect(saver.calls).toHaveLength(2)
   })
 
+  it('ログインの期限切れ(401)は再試行し、ログインし直した後の flush ですぐ保存できる', async () => {
+    s.edit({ body: 'x' })
+    await vi.advanceTimersByTimeAsync(2000)
+    await saver.fail(new ApiError(401, 'unauthenticated', 'ログインの期限が切れています'))
+    expect(s.snapshot()).toMatchObject({ state: 'error', error: 'ログインの期限が切れています' })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(saver.calls).toHaveLength(2)
+    await saver.fail(new ApiError(401, 'unauthenticated', 'ログインの期限が切れています'))
+    // 次の再試行(5秒後)を待たずに、ログインし直したところで送る
+    const done = s.flush()
+    expect(saver.calls).toHaveLength(3)
+    await saver.ok(2)
+    await done
+    expect(s.snapshot().state).toBe('saved')
+    expect(s.hasUnsaved).toBe(false)
+  })
+
   it('flush は待たずに送り、保存が終わるまで待つ', async () => {
     s.edit({ title: 't2' })
     const done = s.flush()

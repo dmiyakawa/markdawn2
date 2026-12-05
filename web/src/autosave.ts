@@ -190,8 +190,9 @@ export class PageSession {
     const message = e instanceof Error ? e.message : String(e)
     this.error = message
     this.setState('error')
-    // ページが消えた、入力が不正などは再試行しても直らない
-    const retryable = !(e instanceof ApiError) || e.status === 0 || e.status >= 500
+    // ページが消えた、入力が不正などは再試行しても直らない。
+    // ログインの期限切れ(401)は、別のタブでログインし直せば通るので再試行する
+    const retryable = !(e instanceof ApiError) || e.status === 0 || e.status === 401 || e.status >= 500
     if (retryable && !this.disposed) {
       const wait = this.retryMs[Math.min(this.failures, this.retryMs.length - 1)]
       this.failures++

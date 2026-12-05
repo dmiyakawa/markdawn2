@@ -1,0 +1,28 @@
+<!doctype html>
+<!--
+  ログインし直すためのページ。アプリの「ログインし直す」が別のタブで開く。
+  /restricted/ の認証が切れていれば、ここへ来る前に Google のログインを通る(多くは画面を出さずに済む)。
+  ここが表示できた時点でログインし直せているので、元のタブに知らせて閉じる。
+-->
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>markdawn2: ログインしました</title>
+<style>
+  body { margin: 0; font: 15px/1.6 system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: #1d1d1b; background: #f7f7f5; }
+  main { max-width: 32em; margin: 15vh auto; padding: 0 16px; }
+</style>
+</head>
+<body>
+<main>
+  <p>ログインし直しました。このタブを閉じて、元のタブに戻ってください。</p>
+</main>
+<script>
+  try { new BroadcastChannel('markdawn2-auth').postMessage('ok') } catch (e) { /* 古いブラウザ。元のタブに戻ったときに再試行する */ }
+  // スクリプトで開いたタブなら閉じられる。閉じられなければ上の案内が残る
+  setTimeout(function () { window.close() }, 300)
+</script>
+</body>
+</html>
