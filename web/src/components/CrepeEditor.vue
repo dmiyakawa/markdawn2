@@ -1,0 +1,105 @@
+<script setup lang="ts">
+// Milkdown Crepe を包む部品。内容を外から差し替えたいときは、親が :key を変えて作り直す。
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { Crepe } from '@milkdown/crepe'
+import '@milkdown/crepe/theme/common/style.css'
+import '@milkdown/crepe/theme/frame.css'
+import { upload, uploadConfig, type Uploader } from '@milkdown/kit/plugin/upload'
+import { editorViewCtx } from '@milkdown/kit/core'
+
+const props = defineProps<{
+  initial: string
+  /** 画像を受け取り、本文に書く URL を返す */
+  uploadImage: (file: File) => Promise<string>
+}>()
+const emit = defineEmits<{ change: [markdown: string]; ready: [] }>()
+
+const root = ref<HTMLDivElement>()
+let crepe: Crepe | null = null
+let destroyed = false
+
+async function renderMermaid(content: string): Promise<HTMLElement> {
+  const { default: mermaid } = await import('mermaid')
+  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' })
+  const { svg } = await mermaid.render(`mermaid-${crypto.randomUUID()}`, content)
+  const div = document.createElement('div')
+  div.className = 'mermaid-preview'
+  div.innerHTML = svg
+  return div
+}
+
+function errorBox(message: string): HTMLElement {
+  const div = document.createElement('div')
+  div.className = 'mermaid-error'
+  div.textContent = message
+  return div
+}
+
+onMounted(async () => {
+  const uploadOne = async (file: File) => {
+    try {
+      return await props.uploadImage(file)
+    } catch (e) {
+      alert(`画像を保存できませんでした: ${e instanceof Error ? e.message : e}`)
+      throw e
+    }
+  }
+  // 貼り付けとドロップされたファイル。画像ブロックにしてカーソル位置に入れる
+  const uploader: Uploader = async (files, schema) => {
+    const nodes = []
+    for (const file of Array.from(files)) {
+      if (!file.type.startsWith('image/')) continue
+      try {
+        const src = await uploadOne(file)
+        const node = schema.nodes['image-block']?.createAndFill({ src })
+        if (node) nodes.push(node)
+      } catch {
+        // 失敗は uploadOne で知らせ済み。残りのファイルは続ける
+      }
+    }
+    return nodes
+  }
+
+  const c = new Crepe({
+    root: root.value!,
+    defaultValue: props.initial,
+    featureConfigs: {
+      [Crepe.Feature.Placeholder]: { text: '本文を入力。/ でブロックを挿入' },
+      [Crepe.Feature.ImageBlock]: { onUpload: uploadOne },
+      [Crepe.Feature.CodeMirror]: {
+        renderPreview: (language, content, applyPreview) => {
+          if (language.toLowerCase() !== 'mermaid' || content.trim() === '') return null
+          renderMermaid(content)
+            .then((el) => applyPreview(el))
+            .catch((e) => applyPreview(errorBox(`Mermaid の図を描けません: ${e instanceof Error ? e.message : e}`)))
+          return undefined
+        },
+      },
+    },
+  })
+  c.editor.config((ctx) => ctx.update(uploadConfig.key, (prev) => ({ ...prev, uploader }))).use(upload)
+  c.on((listener) => listener.markdownUpdated((_ctx, markdown) => emit('change', markdown)))
+  await c.create()
+  if (destroyed) {
+    await c.destroy()
+    return
+  }
+  crepe = c
+  emit('ready')
+})
+
+onBeforeUnmount(() => {
+  destroyed = true
+  void crepe?.destroy()
+  crepe = null
+})
+
+defineExpose({
+  getMarkdown: () => crepe?.getMarkdown() ?? props.initial,
+  focus: () => crepe?.editor.action((ctx) => ctx.get(editorViewCtx).focus()),
+})
+</script>
+
+<template>
+  <div ref="root" class="crepe-root"></div>
+</template>

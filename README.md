@@ -10,8 +10,13 @@ WYSIWYG で Markdown を書き、PHP と SQLite で保存する。
 
 ```sh
 nvm use                 # Node 24(.nvmrc)
-npm install && npm run test:api
+npm install && (cd web && npm install)
+npm run test:api        # API のテスト
+npm run test:web        # 画面側の単体テスト
+npm run test:e2e        # ブラウザでの通し確認(Playwright は ~/work-misc/browser-check のものを使う)
 
 # API を手元で動かす
 MARKDAWN2_DATA_DIR=/tmp/md2 MARKDAWN2_DEV_USER=me@example.com php -S 127.0.0.1:8080 -t api
+# 別の端末で画面を開発サーバで動かす(api.php は 8080 に転送される)
+cd web && npm run dev
 ```

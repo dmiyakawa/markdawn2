@@ -4,3 +4,4 @@ dist/
 *.sqlite-*
 /data/
 .env
+dist-spike/
