@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PageSummary } from '../api'
-import { ancestorIds, buildTree, dropDestination } from '../tree'
+import { ancestorIds, buildTree, dropDestination, homePageId } from '../tree'
 
 const p = (id: number, parent_id: number | null, position: number): PageSummary => ({
   id, parent_id, position, title: `p${id}`, updated_at: '',
@@ -44,5 +44,23 @@ describe('dropDestination', () => {
   it('自分や子孫には落とせない', () => {
     expect(dropDestination(pages, 1, 1, 'inside')).toBeNull()
     expect(dropDestination(pages, 1, 4, 'after')).toBeNull()
+  })
+})
+
+describe('homePageId', () => {
+  const pages = [
+    { id: 1, parent_id: null, position: 2, title: 'b', updated_at: '' },
+    { id: 2, parent_id: null, position: 1, title: 'a', updated_at: '' },
+    { id: 3, parent_id: 2, position: 1, title: 'a-1', updated_at: '' },
+  ]
+  it('最後に開いていたページが残っていれば、それを開く', () => {
+    expect(homePageId(pages, 3)).toBe(3)
+  })
+  it('なければ(初めて、または削除済み)一番上の階層の先頭のページ', () => {
+    expect(homePageId(pages, null)).toBe(2)
+    expect(homePageId(pages, 99)).toBe(2)
+  })
+  it('ページがなければ null', () => {
+    expect(homePageId([], 1)).toBeNull()
   })
 })

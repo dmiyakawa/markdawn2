@@ -24,6 +24,15 @@ export function buildTree(pages: PageSummary[]): TreeNode[] {
   return roots
 }
 
+/**
+ * トップページ(#/)に来たときに開くページ。最後に開いていたページ(lastId)が残っていればそれ、
+ * なければ一番上の階層の先頭のページ。ページが1つもなければ null
+ */
+export function homePageId(pages: PageSummary[], lastId: number | null): number | null {
+  if (lastId !== null && pages.some((p) => p.id === lastId)) return lastId
+  return buildTree(pages)[0]?.page.id ?? null
+}
+
 /** id の祖先の ID(近い順)。サイドバーで今のページまで展開するのに使う */
 export function ancestorIds(pages: PageSummary[], id: number): number[] {
   const byId = new Map(pages.map((p) => [p.id, p]))

@@ -368,7 +368,8 @@ try {
     await page.waitForURL(new RegExp(`/p/${childId}$`))
     page.once('dialog', (d) => d.accept())
     await page.getByRole('button', { name: '削除' }).click()
-    await page.waitForURL(/#\/$/)
+    // 消したページは開けないので、一番上の階層の先頭のページへ移る
+    await page.waitForURL((u) => /#\/p\/\d+$/.test(u.hash) && !u.hash.endsWith(`/${childId}`))
     await page.waitForFunction(() => ![...document.querySelectorAll('.tree-link')].some((a) => a.textContent === '子ページ'))
     await page.getByRole('link', { name: 'ゴミ箱' }).click()
     const row = page.locator('.trash-list li', { hasText: '子ページ' })
@@ -378,13 +379,28 @@ try {
 
     page.once('dialog', (d) => d.accept())
     await page.getByRole('button', { name: '削除' }).click()
-    await page.waitForURL(/#\/$/)
+    await page.waitForURL((u) => /#\/p\/\d+$/.test(u.hash) && !u.hash.endsWith(`/${childId}`))
     await page.getByRole('link', { name: 'ゴミ箱' }).click()
     page.once('dialog', (d) => d.accept())
     await page.locator('.trash-list li', { hasText: '子ページ' }).getByRole('button', { name: '完全に削除' }).click()
     await page.getByText('ゴミ箱は空です。').waitFor()
     assert.deepEqual(await apiGet('trash'), [])
     assert.equal((await fetch(`${base}api.php/pages/${childId}`)).status, 404)
+  })
+
+  await step('トップページを開くと、最後に開いていたページが出る', async () => {
+    await page.goto(`${base}#/p/${parentId}`)
+    await page.getByLabel('タイトル').waitFor()
+    await page.getByRole('link', { name: 'ゴミ箱' }).click()
+    await page.waitForURL(/#\/trash$/)
+    // 左上のアプリ名(#/)から
+    await page.getByRole('link', { name: 'markdawn2' }).click()
+    await page.waitForURL(new RegExp(`/p/${parentId}$`))
+    await page.getByLabel('タイトル').waitFor()
+    // 開き直しても
+    await page.goto(base)
+    await page.waitForURL(new RegExp(`/p/${parentId}$`))
+    await page.getByLabel('タイトル').waitFor()
   })
 
   await step('狭い画面では一覧を開閉できる(外側・×・リンクのどれでも閉じる)', async () => {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, onAuthChange, type PageSummary, type SearchHit } from './api'
-import { ancestorIds, buildTree, dropDestination, type DropPlace } from './tree'
+import { ancestorIds, buildTree, dropDestination, homePageId, type DropPlace } from './tree'
 import { installDragAutoScroll } from './dragAutoScroll'
 import PageEditor from './components/PageEditor.vue'
 import TreeItem from './components/TreeItem.vue'
@@ -10,6 +10,8 @@ import TrashView from './components/TrashView.vue'
 type Route = { kind: 'home' } | { kind: 'page'; id: number } | { kind: 'trash' }
 
 const EXPANDED_KEY = 'markdawn2.expanded'
+/** 最後に開いていたページ。トップページに来たときに開く(このブラウザだけで覚える) */
+const LAST_PAGE_KEY = 'markdawn2.lastPage'
 
 const pages = ref<PageSummary[]>([])
 const listError = ref<string | null>(null)
@@ -136,6 +138,25 @@ function routeFromHash(): Route {
   return { kind: 'home' }
 }
 
+function loadLastPage(): number | null {
+  const v = Number(localStorage.getItem(LAST_PAGE_KEY))
+  return Number.isInteger(v) && v > 0 ? v : null
+}
+
+/** トップページなら、代わりに開くページ(最後に開いていたページ、なければ先頭のページ)。ページがなければそのまま */
+function homeTarget(r: Route): Route {
+  if (r.kind !== 'home') return r
+  const id = homePageId(pages.value, loadLastPage())
+  return id === null ? r : { kind: 'page', id }
+}
+
+/** homeTarget に加えて、URL もそのページに置き換える。「戻る」でトップページへ戻って、また飛ばされることはない */
+function resolveHome(r: Route): Route {
+  const t = homeTarget(r)
+  if (t !== r) history.replaceState(null, '', hashOf(t))
+  return t
+}
+
 function sameRoute(a: Route, b: Route): boolean {
   return a.kind === b.kind && (a.kind !== 'page' || (b.kind === 'page' && a.id === b.id))
 }
@@ -155,7 +176,13 @@ async function reloadList() {
 
 let navigating = false
 async function onHashChange() {
-  if (sameRoute(routeFromHash(), route.value) || navigating) return
+  if (navigating) return
+  const target = homeTarget(routeFromHash())
+  if (sameRoute(target, route.value)) {
+    // トップページ(#/)を開いたが、開くページが今のページだった。URL だけ今のページに戻す
+    if (location.hash !== hashOf(target)) history.replaceState(null, '', hashOf(target))
+    return
+  }
   navigating = true
   try {
     const ok = (await editor.value?.flush()) ?? true
@@ -163,14 +190,14 @@ async function onHashChange() {
       history.replaceState(null, '', hashOf(route.value))
       return
     }
-    route.value = routeFromHash()
+    route.value = resolveHome(routeFromHash())
     sidebarOpen.value = false
     if (currentId.value !== null) expandTo(currentId.value)
   } finally {
     navigating = false
   }
   // 保存を待つ間に、さらに別の画面が選ばれていたら追いかける
-  if (!sameRoute(routeFromHash(), route.value)) void onHashChange()
+  if (!sameRoute(homeTarget(routeFromHash()), route.value)) void onHashChange()
 }
 
 function onBeforeUnload(e: BeforeUnloadEvent) {
@@ -200,9 +227,10 @@ function onReload() {
 
 async function onDeleted() {
   await reloadList()
-  // 編集画面はもう保存するものがないので、確認なしで離れる
-  route.value = { kind: 'home' }
+  // 編集画面はもう保存するものがないので、確認なしで離れる。消したページは一覧にないので、先頭のページへ
   history.replaceState(null, '', '#/')
+  route.value = resolveHome({ kind: 'home' })
+  if (currentId.value !== null) expandTo(currentId.value)
 }
 
 async function onTrashChanged(restoredId?: number) {
@@ -250,8 +278,12 @@ onMounted(async () => {
     authChannel.onmessage = () => void retryAfterRelogin()
   }
   await reloadList()
-  route.value = routeFromHash()
+  route.value = resolveHome(routeFromHash())
   if (currentId.value !== null) expandTo(currentId.value)
+})
+
+watch(currentId, (id) => {
+  if (id !== null) localStorage.setItem(LAST_PAGE_KEY, String(id))
 })
 
 onBeforeUnmount(() => {
