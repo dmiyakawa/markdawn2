@@ -1,0 +1,166 @@
+# markdawn2 設計
+
+要件は [requirements.md](./requirements.md) を参照。項目番号(F1 など)はそちらと対応する。
+
+## 全体構成
+
+```
+ブラウザ
+  └─ https://mowa-net.jp/restricted/markdawn2/          (mod_auth_openidc で保護)
+       ├─ index.html, assets/*     … Vite でビルドした静的ファイル
+       ├─ api.php/...              … PHP の API(PATH_INFO で振り分け)
+       └─ files/<sha256>.<ext>     … 画像(Alias で /var/lib/markdawn2/files を公開)
+
+/var/lib/markdawn2/          (www-data 所有、Web からは files/ だけが見える)
+  ├─ markdawn2.sqlite
+  └─ files/
+```
+
+- 常駐プロセスは持たない。Node はビルドと開発にだけ使う(N1)
+- ログインしている人は `$_SERVER['REMOTE_USER']`(メールアドレス)でわかる。利用者は1人なので権限の判定はしない。作成者と更新者の記録にだけ使う
+
+## フロントエンド
+
+- Vue 3 + TypeScript + Vite
+- エディタは **Milkdown Crepe**(`@milkdown/crepe`)。ProseMirror をもとにしたもので、Markdown を内部形式として読み書きする(F3)
+  - 表、チェックボックス、コードブロック(内部で CodeMirror を使う)、画像ブロック、スラッシュメニューが最初から入っている
+  - 画像を挿入したときは、ImageBlock 機能の `onUpload` で API に送り、返ってきた URL を本文に入れる(F4)
+  - Mermaid は、コードブロックのプレビュー機能から呼ぶ。`mermaid` はそのときに初めて読み込み、`securityLevel: 'strict'` で使う(F11)
+- 画面の切り替えは、ハッシュを使ったルーティング(`#/p/<id>`)で行う。アプリは常に1つの URL で開くので、Apache 側に書き換えの設定は要らない
+- 画面の構成
+  - 左:ページの木、検索窓、ゴミ箱へのリンク
+  - 右:タイトル欄、エディタ、保存状態の表示、メニュー(ソース表示・履歴・書き出し・削除)
+- ソース表示(F10)は `<textarea>` を使う。WYSIWYG に戻すとき、エディタの中身をまるごと置き換える
+- 本文の HTML はエディタ(ProseMirror のスキーマ)を通して作られる。生の HTML はそのまま描かない(N3)。履歴の閲覧など読むだけの画面でも、同じエディタを読み取り専用にして使う
+
+### 保存の流れ(F5, F6)
+
+1. 入力が 2 秒止まったら、`PUT api.php/pages/{id}` に `{title, body, base_version}` を送る
+2. サーバは `base_version` が今の版と同じなら保存して `version + 1` を返す。違えば `409` と今の内容を返す
+3. `409` が返ったら自動保存を止め、「サーバ側の版を読み込む/こちらの内容で上書きする」を選ばせる
+4. 送信は同時に1つまでにする。送信中に入力があれば、終わった後にもう一度送る
+5. 保存されていない変更がある間は `beforeunload` で警告する
+
+## API
+
+レスポンスはすべて JSON。状態を変えるリクエストは、`Content-Type: application/json` と `X-Requested-With: markdawn2` の両方が付いているときだけ受け付ける(N3 の CSRF 対策。他のサイトのフォームからは、これらのヘッダーを付けて送れない)。
+
+| メソッドとパス | 内容 |
+|---|---|
+| `GET pages` | 木を作るための一覧(id, parent_id, position, title, updated_at)。本文は含めない |
+| `POST pages` | 作成 `{parent_id, title}` |
+| `GET pages/{id}` | 1件(本文と version を含む) |
+| `PUT pages/{id}` | 保存 `{title, body, base_version}`。版が合わなければ 409 |
+| `POST pages/{id}/move` | 移動 `{parent_id, position}`。自分の子孫の下へは移動できない |
+| `DELETE pages/{id}` | ゴミ箱へ移す(子孫も一緒に) |
+| `POST pages/{id}/restore` | ゴミ箱から戻す |
+| `GET trash` | ゴミ箱の一覧 |
+| `DELETE trash/{id}` | 完全に削除 |
+| `GET pages/{id}/revisions` | 履歴の一覧 |
+| `GET revisions/{rid}` | 履歴の1件 |
+| `GET search?q=` | 全文検索 |
+| `POST images` | 画像のアップロード(multipart)。`{url}` を返す |
+
+## データベース(SQLite)
+
+```sql
+CREATE TABLE pages (
+  id          INTEGER PRIMARY KEY,
+  parent_id   INTEGER REFERENCES pages(id),
+  position    REAL    NOT NULL,          -- 兄弟の中での並び順。間に挿入するときは前後の中間値を使う
+  title       TEXT    NOT NULL DEFAULT '',
+  body        TEXT    NOT NULL DEFAULT '',  -- Markdown
+  version     INTEGER NOT NULL DEFAULT 1,
+  created_at  TEXT    NOT NULL,
+  updated_at  TEXT    NOT NULL,
+  created_by  TEXT    NOT NULL,
+  updated_by  TEXT    NOT NULL,
+  deleted_at  TEXT                      -- NULL でなければゴミ箱の中
+);
+
+CREATE TABLE revisions (
+  id          INTEGER PRIMARY KEY,
+  page_id     INTEGER NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+  version     INTEGER NOT NULL,
+  title       TEXT    NOT NULL,
+  body        TEXT    NOT NULL,
+  created_at  TEXT    NOT NULL,
+  created_by  TEXT    NOT NULL
+);
+
+CREATE TABLE images (
+  sha256      TEXT PRIMARY KEY,
+  ext         TEXT    NOT NULL,
+  mime        TEXT    NOT NULL,
+  size        INTEGER NOT NULL,
+  width       INTEGER,
+  height      INTEGER,
+  created_at  TEXT    NOT NULL,
+  created_by  TEXT    NOT NULL
+);
+
+-- 日本語を検索するため trigram で分割する(SQLite 3.46 で動作を確認済み)
+CREATE VIRTUAL TABLE pages_fts USING fts5(
+  title, body, content='pages', content_rowid='id', tokenize='trigram'
+);
+-- pages の INSERT/UPDATE/DELETE に合わせて pages_fts を更新するトリガーを置く
+```
+
+- 接続するたびに `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000` を設定する
+- スキーマの版は `PRAGMA user_version` で管理し、起動時に足りない移行を順に実行する
+- **履歴(F9)**:保存のたびに版を積むと多すぎる。そのため、保存する直前の内容を、最後の履歴から 10 分以上たっている場合にだけ `revisions` に積む。ほかに、衝突時に上書きする直前と、履歴の版に戻す直前にも積む
+- **検索(F7)**:trigram は 3 文字以上でないと検索できない。2 文字以下のときは `LIKE` で探す
+- **画像(F4)**:
+  - 中身の SHA-256 をファイル名にする。同じ画像は1つにまとまる
+  - 種類は拡張子を信じず、`getimagesize()` で判定する
+  - 本文には `files/<sha256>.<ext>` という相対 URL で書く。ハッシュを使ったルーティングなので、相対 URL がずれない
+  - どのページからも参照されなくなった画像の掃除は、後で手作業か cron で行う(初期は作らない)
+
+## Apache の設定(案)
+
+```apache
+# 001-default-ssl.conf の <VirtualHost *:443> の中に追加する
+Alias /restricted/markdawn2/files/ /var/lib/markdawn2/files/
+<Directory /var/lib/markdawn2/files>
+    # 認証は <Location /restricted/> 側で行われる
+    Require all granted
+    Options -Indexes
+    # アップロードされたファイルを PHP として実行させない
+    php_admin_flag engine off
+    Header set X-Content-Type-Options nosniff
+    Header set Content-Security-Policy "default-src 'none'"
+</Directory>
+```
+
+アプリ本体(`index.html`, `assets/`, `api.php`, `lib/`)は `/var/www/html/restricted/markdawn2/` に置く。`lib/` は `Require all denied` にする。
+
+## ディレクトリ構成
+
+```
+markdawn2/
+  docs/           要件と設計
+  web/            フロントエンド(Vite)
+  api/            PHP(api.php, lib/*.php, migrations)
+  tests/api/      API のテスト(php -S で起動し、Vitest から叩く)
+  deploy/         Apache の設定例、デプロイスクリプト
+```
+
+## テスト(N5)
+
+- API:一時ディレクトリに作った DB を使って `php -S` を起動し、Vitest から HTTP で叩く。ページの CRUD、版の衝突、木の移動(循環の禁止)、ゴミ箱、検索、画像の種類判定を確かめる
+- Markdown の往復:確認用の Markdown を用意し、Crepe に読み込ませて書き出すと同じになるかを確かめる(F3。表、入れ子リスト、チェックボックス、`&` や `<` を含む文、コードブロック、画像)
+- ユニットテストの件数は目標にしない
+
+## 開発環境の前提
+
+- Vitest 5 は Node 22.12 以上が必要。ここにある Node は 20.19.4 なので、nvm で Node 24 を入れる
+- composer は入っていないので、PHP 側は外部のライブラリを使わずに書く
+
+## 着手順
+
+1. **検証**:Crepe について、画像の貼り付けとドロップが `onUpload` を通るか、コードブロックのプレビューで Mermaid を描けるか、F3 の書式を往復させても崩れないか、ビルドの大きさはどの程度かを確かめる。だめなら Tiptap も比べる
+2. **API**:DB の移行処理とページの CRUD、版の衝突、木の移動を、テスト付きで作る
+3. **画面**:サイドバーの木、エディタ、自動保存、衝突時の選択
+4. **画像のアップロード**
+5. **検索、ゴミ箱、履歴、ソース表示、書き出し**
+6. **デプロイ**:Apache の設定と `/var/lib/markdawn2` の準備
