@@ -43,19 +43,19 @@
 
 ## API
 
-レスポンスはすべて JSON。状態を変えるリクエストは、`Content-Type: application/json` と `X-Requested-With: markdawn2` の両方が付いているときだけ受け付ける(N3 の CSRF 対策。他のサイトのフォームからは、これらのヘッダーを付けて送れない)。
+API の入口は `api/api.php`。レスポンスはすべて JSON で、エラーは `{error: {code, message}}` の形で返す。ログインしていなければ 401 を返す。状態を変えるリクエストは、`Content-Type: application/json` と `X-Requested-With: markdawn2` の両方が付いているときだけ受け付ける(N3 の CSRF 対策。他のサイトのフォームからは、これらのヘッダーを付けて送れない)。
 
 | メソッドとパス | 内容 |
 |---|---|
 | `GET pages` | 木を作るための一覧(id, parent_id, position, title, updated_at)。本文は含めない |
 | `POST pages` | 作成 `{parent_id, title}` |
 | `GET pages/{id}` | 1件(本文と version を含む) |
-| `PUT pages/{id}` | 保存 `{title, body, base_version}`。版が合わなければ 409 |
-| `POST pages/{id}/move` | 移動 `{parent_id, position}`。自分の子孫の下へは移動できない |
+| `PUT pages/{id}` | 保存 `{title, body, base_version, force?}`。版が合わなければ 409 と今の内容(`error.current`)を返す。`force: true` なら照合せずに上書きする。内容が変わらなければ版を上げない |
+| `POST pages/{id}/move` | 移動 `{parent_id, index}`。`index` は移動先の兄弟(自分を除く)の中での位置で、0 始まり。自分や子孫の下へは移動できない。本文の版は変えない(サイドバーで動かしても、編集中の画面と衝突しないようにするため) |
 | `DELETE pages/{id}` | ゴミ箱へ移す(子孫も一緒に) |
 | `POST pages/{id}/restore` | ゴミ箱から戻す |
 | `GET trash` | ゴミ箱の一覧 |
-| `DELETE trash/{id}` | 完全に削除 |
+| `DELETE trash/{id}` | 子孫と履歴ごと完全に削除 |
 | `GET pages/{id}/revisions` | 履歴の一覧 |
 | `GET revisions/{rid}` | 履歴の1件 |
 | `GET search?q=` | 全文検索 |
@@ -109,6 +109,8 @@ CREATE VIRTUAL TABLE pages_fts USING fts5(
 - 接続するたびに `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000` を設定する
 - スキーマの版は `PRAGMA user_version` で管理し、起動時に足りない移行を順に実行する
 - **履歴(F9)**:保存のたびに版を積むと多すぎる。そのため、保存する直前の内容を、最後の履歴から 10 分以上たっている場合にだけ `revisions` に積む。ほかに、衝突時に上書きする直前と、履歴の版に戻す直前にも積む
+- **並び順**:`position` は兄弟の中での順番を表す実数。間に入れるときは前後の中間値を使い、精度が尽きたら兄弟を 1, 2, 3... に振り直す
+- **ゴミ箱(F8)**:削除するとき、そのページとまだ削除されていない子孫に同じ `deleted_at` を付ける。戻すときは同じ `deleted_at` を持つ子孫だけを戻すので、先に個別に削除した子ページは戻らない。親がゴミ箱の中にあるときは、一番上の階層の末尾に戻す
 - **検索(F7)**:trigram は 3 文字以上でないと検索できない。2 文字以下のときは `LIKE` で探す
 - **画像(F4)**:
   - 中身の SHA-256 をファイル名にする。同じ画像は1つにまとまる
@@ -152,6 +154,9 @@ markdawn2/
 - ユニットテストの件数は目標にしない
 
 ## 開発環境の前提
+
+- API のテストは `npm run test:api`(リポジトリの直下で実行)。PHP の組み込みサーバを4ワーカーで起動するので、同時保存の扱いも確かめられる
+- 組み込みサーバで動かすときは、`MARKDAWN2_DATA_DIR`(データの置き場所)と `MARKDAWN2_DEV_USER`(REMOTE_USER の代わり)を環境変数で渡す。`MARKDAWN2_DEV_USER` が効くのは組み込みサーバのときだけ
 
 - Vitest 5 は Node 22.12 以上が必要。ここにある Node は 20.19.4 なので、nvm で Node 24 を入れる
 - composer は入っていないので、PHP 側は外部のライブラリを使わずに書く
