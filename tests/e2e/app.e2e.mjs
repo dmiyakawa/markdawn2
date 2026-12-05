@@ -21,11 +21,17 @@ if (!stageDir || !shotDir) {
 
 const dataDir = mkdtempSync(join(tmpdir(), 'markdawn2-e2e-'))
 const port = 8790 + Math.floor(Math.random() * 100)
-const php = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', stageDir], {
+const router = new URL('../../scripts/dev-router.php', import.meta.url).pathname
+const php = spawn('php', ['-d', 'upload_max_filesize=21M', '-d', 'post_max_size=22M', '-S', `127.0.0.1:${port}`, '-t', stageDir, router], {
   env: { ...process.env, MARKDAWN2_DATA_DIR: dataDir, MARKDAWN2_DEV_USER: 'e2e@example.com', PHP_CLI_SERVER_WORKERS: '4' },
   stdio: 'ignore',
 })
 const base = `http://127.0.0.1:${port}/`
+// 8x8 の赤い PNG と、1x1 の GIF
+const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Hm8OYnAAAAAElFTkSuQmCC'
+// 1x1 の WebP
+const WEBP_B64 = 'UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=='
+const GIF_B64 = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 const apiGet = async (path) => (await fetch(`${base}api.php/${path}`)).json()
 
 /** サーバ上の本文が pattern に合うまで待つ(画面の「保存済み」は入力前から出ているので当てにしない) */
@@ -170,6 +176,70 @@ try {
     assert.doesNotMatch(body, /\[他\]/)
   })
 
+  await step('画像を貼り付けると、サーバに保存され、カーソルの位置に入り、自動保存される', async () => {
+    await page.locator('.tree-link', { hasText: '最初のページ' }).click()
+    await page.waitForURL(new RegExp(`/p/${parentId}$`))
+    await page.locator('.ProseMirror').click()
+    await page.keyboard.press('Control+End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('画像の前')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('画像の後')
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('End')
+    await page.evaluate(async (b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+      const dt = new DataTransfer()
+      dt.items.add(new File([bytes], 'shot.png', { type: 'image/png' }))
+      document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    }, PNG_B64)
+    const body = await waitForSavedBody(parentId, /files\/[0-9a-f]{64}\.png/)
+    assert.match(body, /画像の前\n\n!\[[^\]]*\]\(files\/[0-9a-f]{64}\.png\)\n\n画像の後/)
+    const img = page.locator('.ProseMirror img[src^="files/"]')
+    await img.waitFor()
+    assert.ok(await img.evaluate((el) => el.complete && el.naturalWidth > 0), '画像が表示される')
+  })
+
+  await step('画像ファイルをドロップしても入る', async () => {
+    const dataTransfer = await page.evaluateHandle((b64) => {
+      const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+      const dt = new DataTransfer()
+      dt.items.add(new File([bytes], 'drop.gif', { type: 'image/gif' }))
+      return dt
+    }, GIF_B64)
+    const target = page.locator('.ProseMirror p', { hasText: '画像の後' })
+    // エディタは座標から挿入位置を決めるので、段落の中の座標を付ける
+    const box = await target.boundingBox()
+    const at = { dataTransfer, clientX: box.x + 5, clientY: box.y + box.height / 2 }
+    await target.dispatchEvent('dragover', at)
+    await target.dispatchEvent('drop', at)
+    await waitForSavedBody(parentId, /files\/[0-9a-f]{64}\.gif/)
+  })
+
+  await step('/ メニューから画像ブロックを入れ、ファイルを選んで載せられる', async () => {
+    await page.locator('.ProseMirror p', { hasText: '画像の後' }).click()
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('/')
+    await page.getByText('Image', { exact: true }).first().click()
+    const input = page.locator('.milkdown-image-block input[type="file"]').last()
+    await input.setInputFiles({ name: 'chosen.webp', mimeType: 'image/webp', buffer: Buffer.from(WEBP_B64, 'base64') })
+    await waitForSavedBody(parentId, /files\/[0-9a-f]{64}\.webp/)
+  })
+
+  await step('画像でないファイルや SVG を貼っても本文は変わらない', async () => {
+    const before = (await apiGet(`pages/${parentId}`)).body
+    page.once('dialog', (d) => d.dismiss())
+    await page.evaluate(() => {
+      const dt = new DataTransfer()
+      dt.items.add(new File(['<svg xmlns="http://www.w3.org/2000/svg"/>'], 'x.svg', { type: 'image/svg+xml' }))
+      document.querySelector('.ProseMirror').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
+    })
+    await page.waitForTimeout(3000)
+    assert.equal((await apiGet(`pages/${parentId}`)).body, before)
+    await page.screenshot({ path: join(shotDir, 'images.png') })
+  })
+
   await step('ドラッグで子ページを一番上の階層の、親の前へ動かせる', async () => {
     await page.locator('.tree-link', { hasText: '子ページ' }).waitFor()
     const src = page.locator('.tree-row', { hasText: '子ページ' })
@@ -207,8 +277,8 @@ try {
   })
 
   await step('ブラウザのエラーが出ていない', async () => {
-    // 衝突を起こしたときの 409 はブラウザが記録するが、想定どおりのもの
-    assert.deepEqual(errors.filter((e) => !e.includes('status of 409')), [])
+    // 衝突を起こしたときの 409 と、SVG を断ったときの 415 はブラウザが記録するが、想定どおりのもの
+    assert.deepEqual(errors.filter((e) => !/status of (409|415)/.test(e)), [])
   })
 } catch {
   // 結果は下でまとめて出す

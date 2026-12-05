@@ -30,17 +30,28 @@ export class ApiError extends Error {
 
 const API = 'api.php'
 
+export interface UploadedImage {
+  url: string
+  sha256: string
+  mime: string
+  size: number
+  width: number
+  height: number
+}
+
+/** body が FormData ならそのまま(multipart)、それ以外は JSON で送る */
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'X-Requested-With': 'markdawn2' }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  let payload: BodyInit | undefined
+  if (body instanceof FormData) {
+    payload = body
+  } else if (body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    payload = JSON.stringify(body)
+  }
   let res: Response
   try {
-    res = await fetch(`${API}/${path}`, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'same-origin',
-    })
+    res = await fetch(`${API}/${path}`, { method, headers, body: payload, credentials: 'same-origin' })
   } catch {
     throw new ApiError(0, 'network', 'サーバに接続できません')
   }
@@ -68,6 +79,11 @@ export const api = {
     request<Page>('PUT', `pages/${id}`, data),
   movePage: (id: number, parent_id: number | null, index: number) =>
     request<Page>('POST', `pages/${id}/move`, { parent_id, index }),
+  uploadImage: (file: File) => {
+    const form = new FormData()
+    form.append('file', file, file.name || 'image')
+    return request<UploadedImage>('POST', 'images', form)
+  },
 }
 
 export type Api = typeof api

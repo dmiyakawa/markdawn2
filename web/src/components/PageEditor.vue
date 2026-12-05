@@ -99,8 +99,8 @@ async function resolve(choice: 'theirs' | 'mine') {
   }
 }
 
-async function uploadImage(): Promise<string> {
-  throw new Error('画像の保存はまだ作っていません')
+async function uploadImage(file: File): Promise<string> {
+  return (await api.uploadImage(file)).url
 }
 
 const statusText = computed(() => {

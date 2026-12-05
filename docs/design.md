@@ -118,27 +118,21 @@ CREATE VIRTUAL TABLE pages_fts USING fts5(
 - **並び順**:`position` は兄弟の中での順番を表す実数。間に入れるときは前後の中間値を使い、精度が尽きたら兄弟を 1, 2, 3... に振り直す
 - **ゴミ箱(F8)**:削除するとき、そのページとまだ削除されていない子孫に同じ `deleted_at` を付ける。戻すときは同じ `deleted_at` を持つ子孫だけを戻すので、先に個別に削除した子ページは戻らない。親がゴミ箱の中にあるときは、一番上の階層の末尾に戻す
 - **検索(F7)**:trigram は 3 文字以上でないと検索できない。2 文字以下のときは `LIKE` で探す
-- **画像(F4)**:
+- **画像(F4)**:`POST images` に multipart の `file` 欄で送る。貼り付けとドロップは `@milkdown/kit/plugin/upload` の uploader で、ファイル選択は Crepe の画像ブロックの `onUpload` で受け、どちらも同じ API を呼ぶ
   - 中身の SHA-256 をファイル名にする。同じ画像は1つにまとまる
   - 種類は拡張子を信じず、`getimagesize()` で判定する
   - 本文には `files/<sha256>.<ext>` という相対 URL で書く。ハッシュを使ったルーティングなので、相対 URL がずれない
   - どのページからも参照されなくなった画像の掃除は、後で手作業か cron で行う(初期は作らない)
 
-## Apache の設定(案)
+## Apache の設定
 
-```apache
-# 001-default-ssl.conf の <VirtualHost *:443> の中に追加する
-Alias /restricted/markdawn2/files/ /var/lib/markdawn2/files/
-<Directory /var/lib/markdawn2/files>
-    # 認証は <Location /restricted/> 側で行われる
-    Require all granted
-    Options -Indexes
-    # アップロードされたファイルを PHP として実行させない
-    php_admin_flag engine off
-    Header set X-Content-Type-Options nosniff
-    Header set Content-Security-Policy "default-src 'none'"
-</Directory>
-```
+設定例は `deploy/apache-markdawn2.conf`。要点は次のとおり。
+
+- `files/` は Alias で `/var/lib/markdawn2/files/` を指す。そのディレクトリでは PHP を実行させず、`nosniff` と `default-src 'none'` の CSP を付ける
+- PHP の `upload_max_filesize` は既定で 2MB と小さいので、アプリのディレクトリだけ 21MB に上げる(画像の上限は 20MB)
+- `lib/` は Web から読めないようにする
+
+開発とテストでは、Apache の Alias の代わりに `scripts/dev-router.php` を PHP の組み込みサーバのルーターとして使う。このルーターは `files/<sha256>.<ext>` をデータディレクトリから返す。
 
 アプリ本体(`index.html`, `assets/`, `api.php`, `lib/`)は `/var/www/html/restricted/markdawn2/` に置く。`lib/` は `Require all denied` にする。
 

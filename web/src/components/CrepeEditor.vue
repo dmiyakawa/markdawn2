@@ -65,7 +65,14 @@ onMounted(async () => {
     defaultValue: props.initial,
     featureConfigs: {
       [Crepe.Feature.Placeholder]: { text: '本文を入力。/ でブロックを挿入' },
-      [Crepe.Feature.ImageBlock]: { onUpload: uploadOne },
+      [Crepe.Feature.ImageBlock]: {
+        onUpload: uploadOne,
+        blockUploadButton: '画像を選ぶ',
+        blockUploadPlaceholderText: 'または画像の URL を貼り付け',
+        blockCaptionPlaceholderText: 'キャプション',
+        inlineUploadButton: '画像を選ぶ',
+        inlineUploadPlaceholderText: 'または画像の URL を貼り付け',
+      },
       [Crepe.Feature.CodeMirror]: {
         renderPreview: (language, content, applyPreview) => {
           if (language.toLowerCase() !== 'mermaid' || content.trim() === '') return null

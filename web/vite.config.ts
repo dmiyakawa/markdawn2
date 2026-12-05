@@ -8,7 +8,8 @@ export default defineConfig({
   build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
   server: {
     // 開発時は php -S 127.0.0.1:8080 -t ../api で API を動かしておく
-    proxy: { '/api.php': 'http://127.0.0.1:8080' },
+    // files/ は scripts/dev-router.php がデータディレクトリから返す
+    proxy: { '/api.php': 'http://127.0.0.1:8080', '/files': 'http://127.0.0.1:8080' },
   },
   test: { include: ['src/**/*.test.ts'] },
 })

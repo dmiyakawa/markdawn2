@@ -16,7 +16,8 @@ npm run test:web        # 画面側の単体テスト
 npm run test:e2e        # ブラウザでの通し確認(Playwright は ~/work-misc/browser-check のものを使う)
 
 # API を手元で動かす
-MARKDAWN2_DATA_DIR=/tmp/md2 MARKDAWN2_DEV_USER=me@example.com php -S 127.0.0.1:8080 -t api
+MARKDAWN2_DATA_DIR=/tmp/md2 MARKDAWN2_DEV_USER=me@example.com \
+  php -d upload_max_filesize=21M -d post_max_size=22M -S 127.0.0.1:8080 -t api scripts/dev-router.php
 # 別の端末で画面を開発サーバで動かす(api.php は 8080 に転送される)
 cd web && npm run dev
 ```

@@ -6,12 +6,17 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const API_DIR = resolve(import.meta.dirname, '../../api')
+const ROUTER = resolve(import.meta.dirname, '../../scripts/dev-router.php')
 export const TEST_USER = 'tester@example.com'
 
 export interface ApiServer {
   dataDir: string
   /** api.php を基準にしたパスで呼ぶ。body を渡すと JSON で送る */
   call(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<ApiResponse>
+  /** multipart の file 欄でファイルを送る */
+  upload(bytes: Uint8Array, filename: string, type: string, headers?: Record<string, string>): Promise<ApiResponse>
+  /** api.php と同じ階層からの相対パスで GET する(files/... の確認用) */
+  fetchRaw(path: string): Promise<Response>
   stop(): Promise<void>
 }
 
@@ -50,7 +55,11 @@ async function waitUntilUp(base: string, proc: ChildProcess): Promise<void> {
 export async function startServer(opts: { user?: string } = {}): Promise<ApiServer> {
   const dataDir = mkdtempSync(join(tmpdir(), 'markdawn2-test-'))
   const port = await freePort()
-  const proc = spawn('php', ['-S', `127.0.0.1:${port}`, '-t', API_DIR], {
+  const proc = spawn(
+    'php',
+    // 本番の Apache 設定と同じく、アップロードの上限を画像の上限(20MB)より大きくする
+    ['-d', 'upload_max_filesize=21M', '-d', 'post_max_size=22M', '-S', `127.0.0.1:${port}`, '-t', API_DIR, ROUTER],
+    {
     env: {
       ...process.env,
       MARKDAWN2_DATA_DIR: dataDir,
@@ -59,7 +68,8 @@ export async function startServer(opts: { user?: string } = {}): Promise<ApiServ
       PHP_CLI_SERVER_WORKERS: '4',
     },
     stdio: ['ignore', 'ignore', 'pipe'],
-  })
+    },
+  )
   let stderr = ''
   proc.stderr?.on('data', (d) => (stderr += String(d)))
   const base = `http://127.0.0.1:${port}`
@@ -74,7 +84,25 @@ export async function startServer(opts: { user?: string } = {}): Promise<ApiServ
         h['Content-Type'] ??= 'application/json'
         payload = typeof body === 'string' ? body : JSON.stringify(body)
       }
-      const res = await fetch(`${base}/api.php/${path}`, { method, headers: h, body: payload })
+      return toApiResponse(await fetch(`${base}/api.php/${path}`, { method, headers: h, body: payload }))
+    },
+    async upload(bytes, filename, type, headers = {}) {
+      const form = new FormData()
+      form.append('file', new Blob([bytes], { type }), filename)
+      const h = { 'X-Requested-With': 'markdawn2', ...headers }
+      return toApiResponse(await fetch(`${base}/api.php/images`, { method: 'POST', headers: h, body: form }))
+    },
+    fetchRaw(path) {
+      return fetch(`${base}/${path}`)
+    },
+    async stop() {
+      proc.kill()
+      await new Promise((r) => proc.once('exit', r))
+      rmSync(dataDir, { recursive: true, force: true })
+    },
+  }
+
+  async function toApiResponse(res: Response): Promise<ApiResponse> {
       const text = await res.text()
       let json: unknown = null
       if (text !== '') {
@@ -85,11 +113,5 @@ export async function startServer(opts: { user?: string } = {}): Promise<ApiServ
         }
       }
       return { status: res.status, json, headers: res.headers }
-    },
-    async stop() {
-      proc.kill()
-      await new Promise((r) => proc.once('exit', r))
-      rmSync(dataDir, { recursive: true, force: true })
-    },
   }
 }
