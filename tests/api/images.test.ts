@@ -84,7 +84,7 @@ describe('画像のアップロード', () => {
     expect(r.status).toBe(413)
     const dir = `${api.dataDir}/files`
     expect(existsSync(dir) ? readdirSync(dir) : []).toEqual([])
-  })
+  }, 30_000) // 20MB を送るので、他のテストと並行すると既定の 5 秒では足りないことがある
 
   it('CSRF ヘッダーがなければ 403、ファイルがなければ 400', async () => {
     expect((await api.upload(makeImage('png'), 'a.png', 'image/png', { 'X-Requested-With': '' })).status).toBe(403)
