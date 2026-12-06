@@ -6,7 +6,7 @@
 
 ```
 ブラウザ
-  └─ https://mowa-net.jp/restricted/markdawn2/          (mod_auth_openidc で保護)
+  └─ https://<ホスト>/<置き場所>/                (mod_auth_openidc で保護)
        ├─ index.html, assets/*     … Vite でビルドした静的ファイル
        ├─ api.php/...              … PHP の API(PATH_INFO で振り分け)
        └─ files/<sha256>.<ext>     … 画像(Alias で /var/lib/markdawn2/files を公開)
@@ -29,13 +29,14 @@
 - 画面の切り替えは、ハッシュを使ったルーティング(`#/p/<id>`)で行う。アプリは常に1つの URL で開くので、Apache 側に書き換えの設定は要らない
 - トップページ(`#/`)では、最後に開いていたページを開く。最後に開いたページは、ブラウザの localStorage(`markdawn2.lastPage`)に覚える。そのため端末ごとに別々になる。覚えたページがない(初めて、または削除済み)ときは、一番上の階層の先頭のページを開く。ページを削除した後も同じ決め方で移る。URL は `history.replaceState` で `#/p/<id>` に置き換え、「戻る」で `#/` に戻って再び飛ばされないようにする。ページが1つもないときだけ、案内を出す
 - 画面の構成
+  - 左上:アプリ名の左に `《` を置き、`../`(一つ上の階層)へ上がるリンクにする
   - 左:検索窓、ページの木(検索語があるときは検索結果に替わる)、ゴミ箱へのリンク
   - 右:タイトル欄、エディタ、保存状態の表示、メニュー(ソース表示・履歴・書き出し・削除)
 - ソース表示(F10)は `<textarea>` を使う。WYSIWYG に戻すとき、エディタの中身をまるごと置き換える
 - 履歴(F9)はダイアログで出す。版を選ぶと読み取り専用のエディタで表示し、「この版に戻す」で保存を済ませてから API で戻し、編集画面を作り直す
 - ドラッグ中(段落の並べ替え、サイドバーの木)は、スクロールできる領域の上端・下端から 90px 以内にカーソルがあると、その向きにスクロールする(`web/src/dragAutoScroll.ts`)。どちらもブラウザ標準のドラッグを使っている。標準のドラッグでは、ブラウザ自身のスクロールは端から 10px ほどでしか効かない。また Chrome ではドラッグ中にホイールが効かない。そのため、画面の外の位置へ運べなかった。端に近いほど速く動かす。`dragover` が来なくなったら(ウィンドウの外へ出たなど)止める
 - 配色は OS(ブラウザ)のライト・ダークの設定に従う(`prefers-color-scheme`)。アプリの中に切り替えのボタンは置かない。色は `web/src/style.css` の CSS 変数にまとめ、ダークのときに差し替える。Crepe は `frame.css` を読み込み、ダークのときだけ `frame-dark.css` と同じ色の変数を `.crepe-root .milkdown` に上書きする(読み込むファイルを切り替えると、設定を変えたときにその場で追従できないため)。コードブロック(CodeMirror)は Crepe の既定の oneDark のままで、ライトでも暗い。Mermaid の図は、描いた時点の設定に合わせて `dark` / `default` のテーマで描く。描いた後に設定を変えても、その図は描き直すまで元の色のまま
-- アイコンは `web/public/favicon.svg`(海から昇る朝日)。SVG のアイコンを使えないブラウザ向けの `favicon-32.png` と、iOS のホーム画面向けの `apple-touch-icon.png` は、`node scripts/make-icons.mjs` で SVG から作り、コミットしておく。`/restricted/` の他のページ(赤枠の「つ」)と見分けられるようにするため
+- アイコンは `web/public/favicon.svg`(海から昇る朝日)。SVG のアイコンを使えないブラウザ向けの `favicon-32.png` と、iOS のホーム画面向けの `apple-touch-icon.png` は、`node scripts/make-icons.mjs` で SVG から作り、コミットしておく。同じホストの他のページと見分けられるようにするため
 - 書き出し(F12)は、タイトルがあれば先頭に `# タイトル` を付けた `.md` をダウンロードさせる
 - ゴミ箱(F8)は `#/trash` の画面。削除は編集画面のボタンから行い、保存を済ませてからゴミ箱へ移す
 - 本文の HTML はエディタ(ProseMirror のスキーマ)を通して作られる。生の HTML はそのまま描かない(N3)。履歴の閲覧など読むだけの画面でも、同じエディタを読み取り専用にして使う
@@ -140,13 +141,13 @@ CREATE VIRTUAL TABLE pages_fts USING fts5(
 
 - `files/` は Alias で `/var/lib/markdawn2/files/` を指す。そのディレクトリでは PHP を実行させず、`nosniff` と `default-src 'none'` の CSP を付ける
 - PHP の `upload_max_filesize` は既定で 2MB と小さいので、アプリのディレクトリだけ 21MB に上げる(画像の上限は 20MB)
-- `lib/` は Web から読めないようにする。`<Directory>` の `Require all denied` では効かない。後から適用される `<Location /restricted/>` の `Require` に上書きされるためで、手元で動かした Apache で、ログインすれば見えてしまうことを確かめた。そこで、認可より前に効く `RedirectMatch 404` を使う
-- `files/` にも `<Location /restricted/>` の認証がかかる(同じく手元の Apache で確認)
+- `lib/` は Web から読めないようにする。`<Directory>` の `Require all denied` では効かない。後から適用される、認証のための `<Location>` の `Require` に上書きされるためで、手元で動かした Apache で、ログインすれば見えてしまうことを確かめた。そこで、認可より前に効く `RedirectMatch 404` を使う
+- `files/` にも、その `<Location>` の認証がかかる(同じく手元の Apache で確認)
 - mod_auth_openidc のセッションは、何も指定しないと 5 分間リクエストがないだけで切れる(`OIDCSessionInactivityTimeout` の既定値)。アプリは入力したときしか通信しないので、読んでいるだけで期限が切れる。本番で実際に起きた。そこで期限を延ばす。また、セッションを Cookie に持たせる(`OIDCSessionType client-cookie`)。既定ではサーバの共有メモリに置かれ、logrotate が毎晩行う reload で消えるおそれがあるため。ブラウザから API への通信(fetch)では、期限が切れていると mod_auth_openidc はログイン画面へ転送せずに 401 を返す
 
 開発とテストでは、Apache の Alias の代わりに `scripts/dev-router.php` を PHP の組み込みサーバのルーターとして使う。このルーターは `files/<sha256>.<ext>` をデータディレクトリから返す。
 
-アプリ本体(`index.html`, `assets/`, `api.php`, `lib/`)は `/var/www/html/restricted/markdawn2/` に置く。手順は `deploy/README.md`。
+アプリ本体(`index.html`, `assets/`, `api.php`, `lib/`)は Apache の公開ディレクトリの下に置く。手順は `deploy/README.md`。
 
 ## ディレクトリ構成
 

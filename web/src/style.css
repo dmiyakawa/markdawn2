@@ -93,6 +93,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
   padding: 12px 10px 8px;
 }
 .app-name { font-weight: 600; color: inherit; text-decoration: none; }
+/* 一つ上の階層へ上がるリンク */
+.app-title { display: flex; align-items: center; gap: 2px; }
+.up-link { color: var(--muted); text-decoration: none; padding: 0 3px; border-radius: 4px; }
+.up-link:hover { color: var(--accent); background: var(--hover); }
 .new-page {
   border: 1px solid var(--border);
   background: var(--control-bg);

@@ -3,7 +3,7 @@ import vue from '@vitejs/plugin-vue'
 
 export default defineConfig({
   plugins: [vue()],
-  // /restricted/markdawn2/ など、どこに置いても動くよう相対パスにする
+  // どこに置いても動くよう相対パスにする
   base: './',
   build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
   server: {
