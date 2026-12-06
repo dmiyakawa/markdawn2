@@ -301,7 +301,10 @@ onBeforeUnmount(() => {
   <div class="layout" :class="{ 'sidebar-open': sidebarOpen }">
     <nav class="sidebar" aria-label="ページ一覧" @click="onSidebarClick" @keydown.esc="sidebarOpen = false">
       <div class="sidebar-header">
-        <a class="app-name" href="#/">markdawn2</a>
+        <span class="app-title">
+          <a class="up-link" href="../" title="restricted/ に戻る" aria-label="restricted/ に戻る">《</a>
+          <a class="app-name" href="#/">markdawn2</a>
+        </span>
         <button type="button" class="new-page" @click="createPage(null)">+ 新しいページ</button>
         <button type="button" class="sidebar-close" aria-label="ページ一覧を閉じる" @click="sidebarOpen = false">×</button>
       </div>
