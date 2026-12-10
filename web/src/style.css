@@ -1,5 +1,7 @@
 :root {
   --sidebar-width: 260px;
+  /* 本文の最大幅。ページの「標準・広め・いっぱい」で切り替える(pageWidth.ts) */
+  --page-width: 900px;
   /* 色。ダークモードは下の prefers-color-scheme で差し替える */
   --bg: #ffffff;
   --text: #1f1f1d;
@@ -22,6 +24,9 @@
   color: var(--text);
   background: var(--bg);
 }
+
+:root[data-page-width='wide'] { --page-width: 1280px; }
+:root[data-page-width='full'] { --page-width: none; }
 
 /* OS(ブラウザ)の設定がダークなら、暗い色にする。設定を変えればその場で切り替わる */
 @media (prefers-color-scheme: dark) {
@@ -163,7 +168,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   width: 36px;
   height: 36px;
 }
-.page { max-width: 900px; margin: 0 auto; padding: 16px 24px 120px; }
+.page { max-width: var(--page-width); margin: 0 auto; padding: 16px 24px 120px; }
 .page-header { display: flex; justify-content: flex-end; min-height: 22px; }
 .save-status { font-size: 12px; color: var(--muted); }
 .save-status[data-state='error'], .save-status[data-state='conflict'] { color: var(--danger); }
@@ -255,6 +260,8 @@ button { font: inherit; color: inherit; cursor: pointer; }
   }
   .sidebar-header .new-page { margin-left: auto; }
   .page { padding: 52px 16px 120px; }
+  /* 狭い画面ではどれを選んでも同じ幅なので出さない */
+  .page-actions .width-switch { display: none; }
   /* 左上の ☰ ボタンに重ならないようにする */
   .auth-lost { margin-left: 56px; }
 }
@@ -322,6 +329,11 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 }
 .page-actions button:hover, .trash-list button:hover { background: var(--hover); }
 .page-actions button[aria-pressed='true'] { background: var(--current); }
+/* 表示の幅。3つのボタンをつなげて1つの切り替えに見せる */
+.width-switch { display: flex; margin-right: 8px; }
+.page-actions .width-switch button { border-radius: 0; margin-left: -1px; }
+.page-actions .width-switch button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.page-actions .width-switch button:last-child { border-radius: 0 6px 6px 0; }
 button.danger { color: var(--danger); }
 button.primary { background: var(--primary-bg); border-color: var(--primary-bg); color: #fff; }
 button:disabled { opacity: 0.5; cursor: default; }
@@ -391,7 +403,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .revision-preview-title { font-size: 26px; margin: 16px 0 0; }
 
 /* ゴミ箱 */
-.trash { max-width: 900px; margin: 0 auto; padding: 24px; }
+.trash { max-width: var(--page-width); margin: 0 auto; padding: 24px; }
 .trash h1 { font-size: 24px; }
 .trash-list { list-style: none; padding: 0; }
 .trash-list li {

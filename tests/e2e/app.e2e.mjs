@@ -3,6 +3,7 @@
 //
 // 使い方: node tests/e2e/app.e2e.mjs <stage ディレクトリ> <スクリーンショットの出力先ディレクトリ>
 // Playwright は ~/work-misc/browser-check に入っているものを使う(このリポジトリには入れない)。
+// 別の場所のものを使うときは、node_modules を含むディレクトリを PLAYWRIGHT_DIR で渡す。
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -10,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 
-const require = createRequire(join(process.env.HOME, 'work-misc/browser-check/'))
+const require = createRequire(join(process.env.PLAYWRIGHT_DIR ?? join(process.env.HOME, 'work-misc/browser-check'), '/'))
 const { chromium } = require('playwright')
 
 const [stageDir, shotDir] = process.argv.slice(2)
@@ -403,6 +404,29 @@ try {
     await page.getByLabel('タイトル').waitFor()
   })
 
+  await step('表示の幅を標準・広め・いっぱいに切り替えられ、開き直しても残る', async () => {
+    await page.setViewportSize({ width: 1800, height: 900 })
+    const widthOf = () => page.locator('.page').evaluate((el) => el.getBoundingClientRect().width)
+    const choose = (label) => page.getByRole('group', { name: '表示の幅' }).getByRole('button', { name: label }).click()
+    assert.equal(await widthOf(), 900, '標準は 900px')
+    await choose('広め')
+    assert.equal(await widthOf(), 1280, '広めは 1280px')
+    await choose('いっぱい')
+    const mainWidth = await page.locator('.main').evaluate((el) => el.clientWidth)
+    assert.equal(await widthOf(), mainWidth, 'いっぱいは本文の領域の幅')
+    await page.screenshot({ path: join(shotDir, 'width-full.png') })
+    await page.reload()
+    await page.getByLabel('タイトル').waitFor()
+    assert.equal(await widthOf(), mainWidth, '開き直しても残る')
+    await page.getByRole('link', { name: 'ゴミ箱' }).click()
+    await page.locator('.trash').waitFor()
+    assert.ok((await page.locator('.trash').evaluate((el) => el.getBoundingClientRect().width)) > 1280, 'ゴミ箱にも効く')
+    await page.goBack()
+    await page.getByLabel('タイトル').waitFor()
+    await choose('標準')
+    assert.equal(await widthOf(), 900, '標準に戻せる')
+  })
+
   await step('狭い画面では一覧を開閉できる(外側・×・リンクのどれでも閉じる)', async () => {
     await page.setViewportSize({ width: 390, height: 844 })
     const sidebar = page.locator('.sidebar')
@@ -522,8 +546,9 @@ try {
     // ブラウザが記録するが、想定どおりのもの
     assert.deepEqual(errors.filter((e) => !/status of (401|409|415)/.test(e)), [])
   })
-} catch {
-  // 結果は下でまとめて出す
+} catch (e) {
+  // 結果は下でまとめて出す。step の外(ブラウザを起動できないなど)で失敗したときは、ここで記録する
+  if (!results.some((r) => r.startsWith('FAIL'))) results.push(`FAIL 準備\n     ${String(e?.message ?? e).split('\n')[0]}`)
 } finally {
   await browser?.close()
   php.kill()

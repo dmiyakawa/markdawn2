@@ -6,6 +6,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef } from 
 import { api, ApiError, type Page, type Revision } from '../api'
 import { PageSession, type SessionSnapshot } from '../autosave'
 import CrepeEditor from './CrepeEditor.vue'
+import { PAGE_WIDTHS, pageWidth } from '../pageWidth'
 import RevisionsPanel from './RevisionsPanel.vue'
 
 const props = defineProps<{ id: number }>()
@@ -245,6 +246,15 @@ defineExpose({
     <header class="page-header">
       <span class="save-status" :data-state="snap.state" role="status">{{ statusText }}</span>
       <div class="page-actions">
+        <div class="width-switch" role="group" aria-label="表示の幅">
+          <button
+            v-for="w in PAGE_WIDTHS"
+            :key="w.value"
+            type="button"
+            :aria-pressed="pageWidth === w.value"
+            @click="pageWidth = w.value"
+          >{{ w.label }}</button>
+        </div>
         <button type="button" :aria-pressed="mode === 'source'" @click="toggleSource">
           {{ mode === 'source' ? 'WYSIWYG に戻る' : 'ソース' }}
         </button>
