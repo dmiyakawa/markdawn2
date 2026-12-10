@@ -49,19 +49,29 @@ function upload_image(string $user): array
     if (!is_uploaded_file($tmp)) {
         throw new HttpError(400, 'no_file', 'アップロードされたファイルではありません');
     }
-    $size = filesize($tmp);
+    return store_image($tmp, $user, true);
+}
+
+/**
+ * 画像ファイルを files/ に保存し、images に記録して、本文に書く URL などを返す。
+ * $uploaded が true なら PHP が受け取ったアップロード(move_uploaded_file で移す)、
+ * false ならサーバ上の普通のファイル(複製する。一括取り込みで使う)。
+ */
+function store_image(string $src, string $user, bool $uploaded): array
+{
+    $size = filesize($src);
     if ($size === false || $size === 0) {
         throw new HttpError(400, 'empty', '空のファイルです');
     }
     if ($size > IMAGE_MAX_BYTES) {
         throw new HttpError(413, 'too_large', '画像が大きすぎます(上限 ' . (IMAGE_MAX_BYTES >> 20) . 'MB)');
     }
-    $info = @getimagesize($tmp);
+    $info = @getimagesize($src);
     if ($info === false || !isset(IMAGE_TYPES[$info[2]])) {
         throw new HttpError(415, 'unsupported_image', 'PNG、JPEG、GIF、WebP の画像だけを受け付けます');
     }
     $type = IMAGE_TYPES[$info[2]];
-    $sha = hash_file('sha256', $tmp);
+    $sha = hash_file('sha256', $src);
     if ($sha === false) {
         throw new RuntimeException('ハッシュを計算できません');
     }
@@ -72,9 +82,10 @@ function upload_image(string $user): array
     }
     $dest = "$dir/$name";
     if (!is_file($dest)) {
-        // 途中まで書いたファイルを見せないよう、同じディレクトリの一時名に移してから名前を変える
+        // 途中まで書いたファイルを見せないよう、同じディレクトリの一時名に置いてから名前を変える
         $partial = "$dir/.$name." . bin2hex(random_bytes(4));
-        if (!move_uploaded_file($tmp, $partial)) {
+        $placed = $uploaded ? move_uploaded_file($src, $partial) : copy($src, $partial);
+        if (!$placed) {
             throw new RuntimeException('画像を保存できません');
         }
         chmod($partial, 0644);

@@ -136,6 +136,33 @@ CREATE VIRTUAL TABLE pages_fts USING fts5(
   - 本文には `files/<sha256>.<ext>` という相対 URL で書く。ハッシュを使ったルーティングなので、相対 URL がずれない
   - どのページからも参照されなくなった画像の掃除は、後で手作業か cron で行う(初期は作らない)
 
+## 一括取り込み(F14)
+
+`tools/import-bundle.php` をサーバ上で www-data として実行する。API とは別の入口で、Web には置かない。
+本番では Web に置いた `lib/` を `--lib` で指定して読み込む。そうすれば、スキーマと画像の扱いは API と同じになる。
+
+```
+sudo -u www-data php import-bundle.php --lib /var/www/html/restricted/markdawn2/lib [--dry-run] <束のディレクトリ>
+```
+
+入力は、変換元のツールに依存しない「束」とする。各ツールの書き出しを束に変える変換は、このリポジトリの外で行う。
+
+```
+<束>/pages.json   {"title": "最上位ページの題", "user": "作成者として記録する名前",
+                   "pages": [{"key": "...", "parent": "親の key か null", "title": "...", "body": "..."}]}
+<束>/files/       本文から参照する画像。ファイル名は英数字と . _ - だけ
+```
+
+- `pages` は親が子より前に並ぶ。並び順は兄弟の中での順番になる。`parent` が null のページは最上位ページの直下に入る
+- 本文には、次の 2 種類の仮のリンク先を書ける。取り込み時に本物に置き換える
+  - `markdawn2-import:page/<key>`: 取り込んだページの `#/p/<id>` に置き換える
+  - `markdawn2-import:file/<名前>`: `files/` の画像を保存し、その URL(`files/<sha256>.<ext>`)に置き換える
+- 画像の保存は API のアップロードと同じ関数を通す。種類の判定と大きさの上限も同じ
+- 1 つのトランザクションで入れる。途中で失敗したら DB には何も残らない。それまでに保存した画像のファイルは残るが、どこからも参照されないだけなので害はない
+- 同じ題の最上位ページが既にあれば、二重の取り込みとみなして止める
+- 取り込んだページの版は 1 で、履歴は作らない
+- `--dry-run` は、すべて検証したうえで最後にロールバックする
+
 ## Apache の設定
 
 設定例は `deploy/apache-markdawn2.conf`。要点は次のとおり。
@@ -159,6 +186,7 @@ markdawn2/
   api/            PHP(api.php, lib/*.php, migrations)
   tests/api/      API のテスト(php -S で起動し、Vitest から叩く)
   deploy/         Apache の設定例、デプロイスクリプト
+  tools/          サーバ上で実行するコマンド(一括取り込み)
 ```
 
 ## テスト(N5)
