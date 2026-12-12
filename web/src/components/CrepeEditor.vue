@@ -6,7 +6,14 @@ import '@milkdown/crepe/theme/common/style.css'
 import '@milkdown/crepe/theme/frame.css'
 import { upload, uploadConfig, type Uploader } from '@milkdown/kit/plugin/upload'
 import { editorViewCtx } from '@milkdown/kit/core'
+import { linkSchema, sanitizeLinkHref } from '@milkdown/kit/preset/commonmark'
+import { linkTooltipAPI, toggleLinkCommand } from '@milkdown/kit/component/link-tooltip'
+import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
+import type { EditorView } from '@milkdown/kit/prose/view'
+import { $prose } from '@milkdown/kit/utils'
 import { emptyParagraphAt, replaceEmptyParagraph } from '../imagePaste'
+import { applyLinkEdit, extendBareLink, findLinkRange, type LinkRange } from '../linkEdit'
+import LinkEditPopup from './LinkEditPopup.vue'
 
 const props = defineProps<{
   initial: string
@@ -20,6 +27,73 @@ const emit = defineEmits<{ change: [markdown: string]; ready: [] }>()
 const root = ref<HTMLDivElement>()
 let crepe: Crepe | null = null
 let destroyed = false
+
+// ---- リンクの編集(F15, linkEdit.ts) ----
+// Crepe のリンクのツールチップ(URL だけを書き換える)は使わず、表示文字列と URL を両方書き換えられる
+// ポップアップを出す。リンクをクリックしたとき、ツールバーのリンクのボタンを押したときに開く
+interface LinkEditState {
+  range: LinkRange
+  text: string
+  href: string
+  adding: boolean
+  left: number
+  top: number
+}
+const wrap = ref<HTMLDivElement>()
+const popup = ref<InstanceType<typeof LinkEditPopup>>()
+const linkEdit = ref<LinkEditState | null>(null)
+let editorView: EditorView | null = null
+const POPUP_WIDTH = 360
+
+function openLinkEdit(view: EditorView, range: LinkRange, adding: boolean) {
+  const box = wrap.value!.getBoundingClientRect()
+  const start = view.coordsAtPos(range.from)
+  const end = view.coordsAtPos(range.to, -1)
+  const left = Math.max(0, Math.min(start.left - box.left, box.width - POPUP_WIDTH))
+  linkEdit.value = {
+    range,
+    text: view.state.doc.textBetween(range.from, range.to),
+    href: (range.mark?.attrs.href as string | undefined) ?? '',
+    adding,
+    left,
+    top: end.bottom - box.top + 6,
+  }
+}
+
+function closeLinkEdit(refocus: boolean) {
+  if (!linkEdit.value) return
+  linkEdit.value = null
+  if (refocus) editorView?.focus()
+}
+
+function applyLink(text: string, href: string) {
+  const view = editorView
+  const current = linkEdit.value
+  if (!view || !current || !crepe) return
+  const safe = href === '' ? '' : sanitizeLinkHref(href)
+  if (href !== '' && !safe) {
+    alert('この URL は使えません')
+    return
+  }
+  const type = crepe.editor.action((ctx) => linkSchema.type(ctx))
+  const tr = applyLinkEdit(view.state, current.range, text, safe, type)
+  if (tr) view.dispatch(tr)
+  closeLinkEdit(true)
+}
+
+function unlink() {
+  const current = linkEdit.value
+  if (!editorView || !current) return
+  applyLink(editorView.state.doc.textBetween(current.range.from, current.range.to), '')
+}
+
+/** エディタとポップアップの外を押したら閉じる */
+function onDocumentPointerDown(e: PointerEvent) {
+  const target = e.target as Node | null
+  if (!linkEdit.value || popup.value?.contains(target) || (target && editorView?.dom.contains(target))) return
+  closeLinkEdit(false)
+}
+document.addEventListener('pointerdown', onDocumentPointerDown, true)
 
 async function renderMermaid(content: string): Promise<HTMLElement> {
   const { default: mermaid } = await import('mermaid')
@@ -82,6 +156,8 @@ onMounted(async () => {
   const c = new Crepe({
     root: root.value!,
     defaultValue: props.initial,
+    // リンクの編集は自前のポップアップで行う(上の「リンクの編集」)
+    features: { [Crepe.Feature.LinkTooltip]: false },
     featureConfigs: {
       [Crepe.Feature.Placeholder]: { text: '本文を入力。/ でブロックを挿入' },
       [Crepe.Feature.ImageBlock]: {
@@ -104,6 +180,84 @@ onMounted(async () => {
     },
   })
   c.editor.config((ctx) => ctx.update(uploadConfig.key, (prev) => ({ ...prev, uploader }))).use(upload)
+
+  // リンクの末尾で打った文字はリンクに入れない(URL の続きの文字だけは linkEditPlugin で伸ばす)
+  c.editor.config((ctx) =>
+    ctx.update(linkSchema.key, (prev) => (innerCtx) => ({ ...prev(innerCtx), inclusive: false })),
+  )
+  const linkEditPlugin = $prose((ctx) => {
+    const type = () => linkSchema.type(ctx)
+    const onLinkClick = (view: EditorView, pos: number, event: MouseEvent) => {
+      if (props.readonly || event.button !== 0) return false
+      // クリックした所にリンクの文字があるか。カーソルの表示(Crepe の virtual cursor)が上に重なることがあるので、
+      // event.target ではなく、その点にある要素をすべて見る
+      const onLink = document
+        .elementsFromPoint(event.clientX, event.clientY)
+        .some((el) => view.dom.contains(el) && el.closest('a') !== null)
+      const range = onLink ? findLinkRange(view.state.doc, pos, type()) : null
+      if (range) openLinkEdit(view, range, false)
+      else closeLinkEdit(false)
+      return false // カーソルは普通どおりクリックした位置に置く
+    }
+    return new Plugin({
+      key: new PluginKey('markdawn2-link-edit'),
+      props: {
+        handleTextInput: (view, from, to, text) => {
+          const tr = extendBareLink(view.state, from, to, text, type())
+          if (!tr) return false
+          view.dispatch(tr)
+          return true
+        },
+        handleClick: (view, pos, event) => onLinkClick(view, pos, event),
+        // 続けて2回押すと handleClick ではなくこちらが呼ばれる(閉じた直後に押し直したときなど)
+        handleDoubleClick: (view, pos, event) => onLinkClick(view, pos, event),
+        handleKeyDown: (_view, event) => {
+          if (event.key !== 'Escape' || !linkEdit.value) return false
+          closeLinkEdit(false)
+          return true
+        },
+      },
+      view: (view) => {
+        editorView = view
+        return {
+          // カーソルがリンクの外に出たら閉じる。リンクの中で文字を直したら、ポップアップの表示も合わせる
+          update: (view) => {
+            const current = linkEdit.value
+            if (!current || popup.value?.contains(document.activeElement)) return
+            const { selection, doc } = view.state
+            if (current.adding) {
+              if (selection.from !== current.range.from || selection.to !== current.range.to) closeLinkEdit(false)
+              return
+            }
+            const range = findLinkRange(doc, selection.from, type())
+            if (!range || selection.to > range.to) closeLinkEdit(false)
+            else openLinkEdit(view, range, false)
+          },
+          destroy: () => {
+            editorView = null
+          },
+        }
+      },
+    })
+  })
+  // ツールバーのリンクのボタン(toggleLinkCommand)は linkTooltipAPI を呼ぶ。その中身を自前のものにする
+  c.editor
+    .use(linkTooltipAPI)
+    .use(toggleLinkCommand)
+    .use(linkEditPlugin)
+    .config((ctx) =>
+      ctx.set(linkTooltipAPI.key, {
+        addLink: (from, to) => {
+          const view = ctx.get(editorViewCtx)
+          openLinkEdit(view, { from, to, mark: null }, true)
+        },
+        editLink: (mark, from, to) => openLinkEdit(ctx.get(editorViewCtx), { from, to, mark }, false),
+        removeLink: (from, to) => {
+          const view = ctx.get(editorViewCtx)
+          view.dispatch(view.state.tr.removeMark(from, to, linkSchema.type(ctx)))
+        },
+      }),
+    )
   c.on((listener) => listener.markdownUpdated((_ctx, markdown) => emit('change', markdown)))
   await c.create()
   if (props.readonly) c.setReadonly(true)
@@ -117,6 +271,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   destroyed = true
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true)
   void crepe?.destroy()
   crepe = null
 })
@@ -128,5 +283,20 @@ defineExpose({
 </script>
 
 <template>
-  <div ref="root" class="crepe-root"></div>
+  <div ref="wrap" class="crepe-wrap">
+    <div ref="root" class="crepe-root"></div>
+    <LinkEditPopup
+      v-if="linkEdit"
+      ref="popup"
+      :key="`${linkEdit.range.from}-${linkEdit.adding}`"
+      :text="linkEdit.text"
+      :href="linkEdit.href"
+      :adding="linkEdit.adding"
+      :left="linkEdit.left"
+      :top="linkEdit.top"
+      @apply="applyLink"
+      @unlink="unlink"
+      @close="closeLinkEdit(true)"
+    />
+  </div>
 </template>

@@ -38,6 +38,11 @@
 - 配色は OS(ブラウザ)のライト・ダークの設定に従う(`prefers-color-scheme`)。アプリの中に切り替えのボタンは置かない。色は `web/src/style.css` の CSS 変数にまとめ、ダークのときに差し替える。Crepe は `frame.css` を読み込み、ダークのときだけ `frame-dark.css` と同じ色の変数を `.crepe-root .milkdown` に上書きする(読み込むファイルを切り替えると、設定を変えたときにその場で追従できないため)。コードブロック(CodeMirror)は Crepe の既定の oneDark のままで、ライトでも暗い。Mermaid の図は、描いた時点の設定に合わせて `dark` / `default` のテーマで描く。描いた後に設定を変えても、その図は描き直すまで元の色のまま
 - アイコンは `web/public/favicon.svg`(海から昇る朝日)。SVG のアイコンを使えないブラウザ向けの `favicon-32.png` と、iOS のホーム画面向けの `apple-touch-icon.png` は、`node scripts/make-icons.mjs` で SVG から作り、コミットしておく。同じホストの他のページと見分けられるようにするため
 - 表示の幅(F13)は、ページのメニューの左にある「標準・広め・いっぱい」の切り替えで選ぶ。最大幅はそれぞれ 900px・1280px・制限なし(サイドバーを除いた領域いっぱい)。`<html data-page-width>` に値を付け、`style.css` の CSS 変数 `--page-width` を差し替える。編集画面とゴミ箱に効く。選んだ値は localStorage(`markdawn2.pageWidth`)に覚え、別のタブで変えたら `storage` イベントで追従する(`web/src/pageWidth.ts`)。狭い画面(720px 以下)ではどれも同じ幅になるので、切り替えは出さない
+- リンク(F15, `web/src/linkEdit.ts`, `web/src/components/LinkEditPopup.vue`)
+  - リンクの mark を `inclusive: false` にする(`linkSchema.key` の設定を上書き)。ProseMirror の mark は既定では末尾で打った文字を取り込むため、URL を貼った直後に「 テスト」と打つと `[URL テスト](URL)` になっていた
+  - ただし、表示文字列が URL と同じリンクの末尾で URL に使える ASCII 文字(RFC 3986 の文字と `%`)を打ったときは、`handleTextInput` で表示文字列と URL を一緒に伸ばす。空白や日本語(IME の入力を含む)はリンクの外に入る。文末の `.` や `)` も URL の文字なので伸びる(後でポップアップで直す)
+  - Crepe のリンクのツールチップ(ホバーで出て、URL だけを書き換える)は無効にし、自前のポップアップを出す。リンクの文字をクリックすると開き、「テキスト」「URL」の2つの欄と、反映・リンクを外す・開く・閉じるのボタンを置く。テキストを空にすると URL を表示し、URL を空にするとリンクを外す。URL は `sanitizeLinkHref` を通し、`javascript:` などは反映しない。カーソルがリンクの外に出る、Esc、エディタの外を押す、のどれかで閉じる。同じリンクが太字などで複数のテキストに分かれていても、1つのリンクとして扱う
+  - ツールバーのリンクのボタン(`toggleLinkCommand`)は `linkTooltipAPI` を呼ぶので、その中身を差し替えて同じポップアップを出す(選んだ文字列がテキスト欄に入る)
 - 書き出し(F12)は、タイトルがあれば先頭に `# タイトル` を付けた `.md` をダウンロードさせる
 - ゴミ箱(F8)は `#/trash` の画面。削除は編集画面のボタンから行い、保存を済ませてからゴミ箱へ移す
 - 本文の HTML はエディタ(ProseMirror のスキーマ)を通して作られる。生の HTML はそのまま描かない(N3)。履歴の閲覧など読むだけの画面でも、同じエディタを読み取り専用にして使う
